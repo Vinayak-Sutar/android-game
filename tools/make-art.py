@@ -1,7 +1,8 @@
 """Turns the full-size originals in art/ (kept out of the repo) into the small
 files in assets/ that the game loads. Run by hand after changing the art:
-    python tools/make-art.py
-Cuts sprites off their flat green background, crops, shrinks, saves as WebP.
+    python tools/make-art.py         everything (slow)
+    python tools/make-art.py new     only the lab, its pieces and its textures
+Cuts sprites off their flat green or magenta background, crops, shrinks, saves as WebP.
 """
 import glob, os, sys
 import numpy as np
@@ -61,6 +62,18 @@ def key(img):
     c[..., 1] = np.minimum(c[..., 1], np.maximum(c[..., 0], c[..., 2]))
     return np.dstack([np.clip(c, 0, 255), alpha * 255]).astype(np.uint8)
 
+def unpink(img):
+    """The same for a magenta screen, used where the object itself is green."""
+    a = np.asarray(img).astype(np.float32)
+    bg = np.median(a[:40, :40].reshape(-1, 3), axis=0)
+    k = np.minimum(a[..., 0], a[..., 2]) - a[..., 1]
+    alpha = np.clip(1.06 - k / (min(bg[0], bg[2]) - bg[1]) * 1.16, 0, 1)
+    c = (a - (1 - alpha[..., None]) * bg) / np.maximum(alpha, 0.05)[..., None]
+    spill = np.maximum(0, np.minimum(c[..., 0], c[..., 2]) - np.maximum(c[..., 1], 0))
+    spill[alpha > 0.98] *= 0.5                               # leave cool greys their colour
+    c[..., 0] -= spill; c[..., 2] -= spill
+    return np.dstack([np.clip(c, 0, 255), alpha * 255]).astype(np.uint8)
+
 def biggest(rgba):
     """Only the main object: drops anything small and separate in the corners."""
     n = 8
@@ -87,8 +100,8 @@ def biggest(rgba):
     ys, xs = np.nonzero(out[..., 3] > 8)
     return out[ys.min():ys.max()+1, xs.min():xs.max()+1]
 
-def cells(part, cols, rows):
-    a = key(art(part)); h, w = a.shape[:2]
+def cells(part, cols, rows, cut=key):
+    a = cut(art(part)); h, w = a.shape[:2]
     return [biggest(a[r*h//rows:(r+1)*h//rows, c*w//cols:(c+1)*w//cols]) for r in range(rows) for c in range(cols)]
 
 def save(a, name, size=None, height=None, q=88):
@@ -98,8 +111,33 @@ def save(a, name, size=None, height=None, q=88):
     img.save(os.path.join(OUT, name + '.webp'), quality=q, method=6)
     print(f'{name:14} {img.size[0]}x{img.size[1]}  {os.path.getsize(os.path.join(OUT, name + ".webp")) // 1024} KB')
 
+def lab():
+    """The Alchemist's Lab: its room, four pieces and four textures."""
+    for a, n in zip(cells('cb1fb6eb', 2, 2, unpink), ['p-gas', 'p-salt', 'p-copper', 'p-weight']):
+        s = 200 / max(a.shape[:2]); save(a, n, size=(round(a.shape[1]*s), round(a.shape[0]*s)))
+    save(art('6531c8af'), 'bg-lab', size=(810, 1440), q=80)
+    # Copper, iron and glass are mirrored to repeat, so any clean square does.
+    # The stripes repeat as they are: two whole stripes, plus the shader's margin.
+    m = art('7af41e04'); half = m.width // 2
+    sheet = Image.new('RGB', (1024, 1024))
+    for k, (x, y) in enumerate(((0, 0), (half, 0), (0, half))):
+        sheet.paste(m.crop((x + 40, y + 40, x + half - 40, y + half - 40)).resize((512, 512), Image.LANCZOS), ((k % 2) * 512, (k // 2) * 512))
+    g = np.asarray(m.convert('L')).astype(np.float32)
+    row = g[half + 90:half + 130, half + 60:2 * half - 60]
+    row = np.stack([np.roll(r, i) for i, r in enumerate(row)]).mean(0)      # stripes lean 45 degrees
+    row -= row.mean()
+    fit = [(row[:-n] * row[n:]).mean() for n in range(240, 480)]
+    side = 2 * (240 + int(np.argmax(fit)))
+    pad = side * 5.12 / 501.76
+    x = y = half + 60
+    sheet.paste(m.resize((512, 512), Image.LANCZOS, (x - pad, y - pad, x + side + pad, y + side + pad)), (512, 512))
+    print('stripe pair', side)
+    save(sheet, 'mats2', q=84)
+
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
+    lab()
+    if 'new' in sys.argv: sys.exit()
     # Flick: one scale for all four, so he does not change size between moods.
     flick = cells('567e9389', 2, 2)
     scale = 400 / flick[1].shape[0]

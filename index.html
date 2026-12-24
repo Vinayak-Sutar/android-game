@@ -39,7 +39,7 @@
 
   #top{position:fixed;left:0;right:0;top:0;margin:auto;max-width:560px;padding:calc(8px + var(--safe-t)) 10px 0;display:flex;align-items:center;gap:8px;pointer-events:none}
   #top button{pointer-events:auto}
-  #name{flex:1;text-align:center;font-size:18px;font-weight:900;white-space:nowrap;text-shadow:0 2px 0 rgba(10,4,30,.7),0 0 12px rgba(10,4,30,.7)}
+  #name{flex:1;min-width:0;text-align:center;font-size:clamp(14px,4.5vw,18px);font-weight:900;white-space:nowrap;text-shadow:0 2px 0 rgba(10,4,30,.7),0 0 12px rgba(10,4,30,.7)}
   #name b{display:inline-grid;place-items:center;min-width:28px;height:28px;margin-right:6px;padding:0 6px;border-radius:9px;background:var(--gold);color:#5a2503;text-shadow:none;font-size:16px;box-shadow:0 3px 0 var(--gold-lip)}
   #say{position:fixed;left:0;right:0;top:calc(62px + var(--safe-t));margin:auto;max-width:460px;padding:0 12px;display:flex;align-items:center;gap:10px;pointer-events:none}
   #face{flex:none;width:44px;height:44px;border-radius:50%;background:#ffe9c4 url(./assets/flick-idle.webp) 50% 3px/42px auto no-repeat;box-shadow:0 0 0 3px #fff,0 4px 0 2px rgba(20,10,50,.4)}
@@ -53,12 +53,14 @@
   #ask.pulse{animation:pulse .6s ease-in-out infinite alternate}
   #say.hop #tip,#say.hop #face{animation:hop .32s cubic-bezier(.2,1.8,.5,1)}
   @keyframes hop{from{transform:translateY(-8px) scale(.96)}}
-  #tip button{flex:none;margin-left:auto;pointer-events:auto;min-height:36px;padding:0 12px;border-radius:12px;background:var(--card-hi);color:#fff;font-weight:800;font-size:14px;box-shadow:0 3px 0 var(--lip)}
+  .icon:disabled,.plain:disabled{opacity:.4;cursor:default}
 
   #bottom{position:fixed;left:0;right:0;bottom:calc(10px + var(--safe-b));margin:auto;width:calc(100% - 16px);max-width:540px;display:flex;align-items:center;gap:12px;
     padding:10px 12px 12px;border-radius:26px;background:rgba(28,19,64,.86);box-shadow:0 0 0 2px rgba(255,255,255,.09),0 10px 26px rgba(6,2,20,.5)}
-  #tray{flex:1;min-width:0;display:grid;gap:8px;grid-template-columns:repeat(3,minmax(0,1fr))}
-  .slot{height:76px;border-radius:17px;background:linear-gradient(180deg,#5b49a0,#43357c);box-shadow:0 4px 0 var(--lip),inset 0 2px 0 rgba(255,255,255,.22);
+  #deck{flex:1;min-width:0;display:grid}
+  #tray,#after{grid-area:1/1;min-width:0}
+  #tray{display:grid;gap:8px;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .slot{position:relative;height:76px;border-radius:17px;background:linear-gradient(180deg,#5b49a0,#43357c);box-shadow:0 4px 0 var(--lip),inset 0 2px 0 rgba(255,255,255,.22);
     display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;padding:6px 4px 7px;font-size:12px;line-height:1;font-weight:800;touch-action:none;cursor:grab}
   .slot img{flex:1;min-height:0;max-width:92%;object-fit:contain;filter:drop-shadow(0 3px 2px rgba(10,4,34,.45))}
   .slot span{pointer-events:none}
@@ -67,11 +69,28 @@
   #tray.four .slot{font-size:11px;padding:6px 2px 7px}
   .slot.used{background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 2px rgba(255,255,255,.14);cursor:default}
   .slot.used img,.slot.used span{opacity:.22}
+  /* A used piece can be tapped back into the tray. */
+  .slot svg{display:none;position:absolute;left:50%;top:50%;width:30px;height:30px;margin:-15px;padding:5px;border-radius:50%;background:var(--gold);box-shadow:0 3px 0 var(--gold-lip);
+    fill:none;stroke:#5a2503;stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+  .slot.used.placed{cursor:pointer}
+  .slot.used.placed svg{display:block}
+  #tray.locked svg{display:none}
+  #after{display:none;gap:8px;align-self:stretch}
+  .lost #after{display:flex}
+  .lost #tray{visibility:hidden}
+  .tile{flex:1;min-width:0;min-height:64px;padding:6px 2px;border-radius:17px;background:linear-gradient(180deg,#5b49a0,#43357c);box-shadow:0 4px 0 var(--lip),inset 0 2px 0 rgba(255,255,255,.22);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:13px;line-height:1;font-weight:800}
+  .tile:active{transform:translateY(3px);box-shadow:0 1px 0 var(--lip)}
+  .tile svg{width:28px;height:28px;stroke:#fff;fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+  #after-hint svg{stroke:var(--gold);stroke-width:2.4}
+  #after-hint.pulse{animation:pulse .6s ease-in-out infinite alternate}
+  #after [hidden]{display:none}
   #tray.locked .slot{opacity:.45}
   #go{flex:none;width:88px;height:88px;border-radius:50%;padding:0;font-weight:900;font-size:19px;color:#fff;text-shadow:0 2px 0 rgba(90,0,10,.55);
     background:radial-gradient(circle at 36% 24%,#ff9a78,var(--red) 55%,#dd3440);box-shadow:0 6px 0 var(--red-lip),0 10px 18px rgba(8,4,24,.5),inset 0 3px 0 rgba(255,255,255,.35),0 0 0 4px rgba(255,255,255,.12)}
   #go:active{transform:translateY(4px);box-shadow:0 2px 0 var(--red-lip),0 4px 8px rgba(8,4,24,.5),inset 0 3px 0 rgba(255,255,255,.25)}
   #go.again{background:radial-gradient(circle at 36% 24%,#8d7ad8,#5f4cab 60%,#4f3e95);box-shadow:0 6px 0 var(--lip),0 10px 18px rgba(8,4,24,.5),inset 0 3px 0 rgba(255,255,255,.3)}
+  .lost #go.again{color:#5a2503;text-shadow:0 1px 0 rgba(255,255,255,.45);background:radial-gradient(circle at 36% 24%,#fff0a8,var(--gold) 55%,#ffae2b);box-shadow:0 6px 0 var(--gold-lip),0 10px 18px rgba(8,4,24,.5),inset 0 3px 0 rgba(255,255,255,.5),0 0 0 4px rgba(255,255,255,.12)}
   #go.pulse{animation:pulse .7s ease-in-out infinite alternate}
   @keyframes pulse{to{transform:scale(1.08)}}
 
@@ -165,7 +184,10 @@
   #wininfo{font-size:15px;font-weight:700;color:var(--dim)}
   .row{display:flex;gap:12px;align-items:center;justify-content:center;width:100%;margin-top:6px}
   .row .big{min-width:0;flex:1.2}
-  .row .plain{flex:1;min-height:60px;padding:0 10px}
+  .row .sq{flex:none;width:60px;min-height:60px;padding:0;display:grid;place-items:center}
+  .sq svg{width:28px;height:28px;stroke:#fff;fill:none;stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round}
+  .pair{display:grid;grid-template-columns:1fr 1fr;gap:15px 12px}
+  .pair .plain{padding:0 6px}
   @media (max-height:700px){#title{padding-top:calc(2vh + var(--safe-t));padding-bottom:calc(4px + var(--safe-b))}#logo{width:min(80vw,38vh)}#scene{width:32vh}#title .col{gap:10px}#title .big{min-height:52px}#title .plain{min-height:42px}#load{margin:17px 0}}
   @media (max-height:620px){.slot{height:62px}#go{width:74px;height:74px;font-size:17px}#tray.many .slot{height:46px}}
   @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -179,11 +201,19 @@
 <div id="top">
   <button class="icon" id="back" aria-label="Levels"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
   <h2 id="name"></h2>
+  <button class="icon" id="reset" data-act="reset" aria-label="Reset level"><svg viewBox="0 0 24 24"><path d="M4.5 4.5v5h5"/><path d="M5 9.5a8 8 0 11-1 5"/></svg></button>
   <button class="icon" id="menu" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
 </div>
 <div id="say"><div id="face"></div><div id="tip" role="status"></div><button class="icon" id="ask" aria-label="Hint"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 00-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0012 3z"/></svg></button></div>
 <div id="bottom">
+  <div id="deck">
   <div id="tray"></div>
+  <div id="after">
+    <button class="tile" data-act="reset"><svg viewBox="0 0 24 24"><path d="M4.5 4.5v5h5"/><path d="M5 9.5a8 8 0 11-1 5"/></svg>Reset</button>
+    <button class="tile" id="after-hint" data-act="hint"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 00-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0012 3z"/></svg>Hint</button>
+    <button class="tile" id="after-skip" data-act="skip"><svg viewBox="0 0 24 24"><path d="M5 5l8 7-8 7zM18 5v14"/></svg>Skip</button>
+  </div>
+  </div>
   <button id="go">Light</button>
 </div>
 
@@ -192,7 +222,7 @@
     <div id="stars"><i></i><i></i><i></i></div>
     <h2>Vault open!</h2>
     <p id="wininfo"></p>
-    <div class="row"><button class="plain" data-act="replay">Try again</button><button class="big" data-act="next">Next</button></div>
+    <div class="row"><button class="plain sq" data-act="levels" aria-label="Levels"><svg viewBox="0 0 24 24"><path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z"/></svg></button><button class="plain sq" data-act="replay" aria-label="Play again"><svg viewBox="0 0 24 24"><path d="M4.5 4.5v5h5"/><path d="M5 9.5a8 8 0 11-1 5"/></svg></button><button class="big" data-act="next">Next</button></div>
   </div>
 </div>
 
@@ -200,9 +230,13 @@
   <div class="panel">
     <h2>Paused</h2>
     <button class="big" data-act="resume">Keep playing</button>
-    <button class="plain" data-act="clear">Take all pieces back</button>
+    <div class="pair">
+      <button class="plain" data-act="retry">Retry</button>
+      <button class="plain" data-act="reset">Reset level</button>
+      <button class="plain" data-act="levels">Levels</button>
+      <button class="plain" data-act="title">Home</button>
+    </div>
     <button class="plain" data-act="mute" id="mute">Sound: on</button>
-    <button class="plain" data-act="levels">Levels</button>
     <div class="build"><span></span><button data-act="update">Force refresh</button></div>
   </div>
 </div>

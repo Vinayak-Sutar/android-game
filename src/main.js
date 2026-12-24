@@ -12,6 +12,7 @@ import { BUILD, BUILT, latestBuild, hardRefresh } from './update.js';
 
 const $ = (id) => document.getElementById(id);
 const SAVE = 'boomvault.save.2';
+const UNLOCK_ALL = true;    // for testing: every level is open. Set to false before release.
 
 // --- saved progress ------------------------------------------------------------
 
@@ -106,6 +107,7 @@ function buildTray() {
     const t = document.createElement('span');
     t.textContent = PIECES[kind].label;
     b.append(c, t);
+    b.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24"><path d="M9 5L4 10l5 5M4 10h10a5 5 0 010 10h-3"/></svg>');
     return b;
   }));
 }
@@ -113,17 +115,22 @@ function buildTray() {
 function drawTray() {
   const tray = $('tray');
   const out = game.pieces.map((p) => p.kind);
+  const placed = out.length;
   if (input.ghost) out.push(input.ghost.kind);
   tray.className = `${['', 'few', 'few', 'few', 'four'][level.tray.length] || 'many'}${mode === 'setup' ? '' : ' locked'}`;
   for (const slot of tray.children) {
     const at = out.indexOf(slot.dataset.kind);
     slot.classList.toggle('used', at >= 0);
-    if (at >= 0) out.splice(at, 1);
+    slot.classList.toggle('placed', at >= 0 && at < placed);
+    if (at >= 0) out[at] = null;
   }
   const go = $('go');
   go.className = mode === 'setup' ? '' : 'again';
-  go.textContent = mode === 'setup' ? 'Light' : mode === 'run' ? 'Stop' : 'Again';
+  go.textContent = mode === 'setup' ? 'Light' : mode === 'run' ? 'Stop' : 'Retry';
   if (mode === 'lost' || (mode === 'setup' && game.pieces.length === level.tray.length)) go.classList.add('pulse');
+  document.body.classList.toggle('lost', mode === 'lost');
+  $('reset').disabled = mode === 'setup' && !placed;
+  $('ask').disabled = mode === 'run' || mode === 'won';
 }
 
 function tip(text, bad) {
@@ -131,13 +138,6 @@ function tip(text, bad) {
   if ($('tip').textContent !== text) { say.classList.remove('hop'); void say.offsetWidth; say.classList.add('hop'); }
   $('tip').textContent = text;
   say.classList.toggle('bad', !!bad);
-  // Stuck players may move on.
-  if (bad && fails >= 4 && level.id < LEVELS.length) {
-    const b = document.createElement('button');
-    b.dataset.act = 'skip';
-    b.textContent = 'Skip level';
-    $('tip').append(b);
-  }
 }
 
 // --- flow -------------------------------------------------------------------------
@@ -167,7 +167,7 @@ function load(id) {
   $('name').innerHTML = `<b>${level.id}</b>${level.name}`;
   room(view.worldOf(level.id).id);
   tip(level.tip);
-  $('ask').classList.remove('pulse');
+  for (const id of ['ask', 'after-hint']) $(id).classList.remove('pulse');
   buildTray();
   drawTray();
   fit();
@@ -198,7 +198,9 @@ function again() {
 function lose() {
   mode = 'lost';
   fails++;
-  $('ask').classList.toggle('pulse', fails >= 2);
+  for (const id of ['ask', 'after-hint']) $(id).classList.toggle('pulse', fails >= 2);
+  // Stuck players may move on.
+  $('after-skip').hidden = fails < 4 || level.id === LEVELS.length;
   sfx.lost();
   tip(failReason(sim), true);
   drawTray();
@@ -239,8 +241,8 @@ function levelList() {
     for (const l of LEVELS.filter((q) => q.id >= w.from && q.id <= w.to)) {
       const b = document.createElement('button');
       const n = save.stars[l.id] || 0;
-      const shut = l.id > save.open;
-      b.className = `lv${n ? ' done' : shut ? '' : ' next'}`;
+      const shut = !UNLOCK_ALL && l.id > save.open;
+      b.className = `lv${n ? ' done' : l.id === save.open ? ' next' : ''}`;
       b.disabled = shut;
       b.setAttribute('aria-label', `Level ${l.id}, ${l.name}${shut ? ', locked' : `, ${n} stars`}`);
       b.innerHTML = shut ? LOCK : `${l.id}<span>${starRow(n)}</span>`;
@@ -315,7 +317,10 @@ const acts = {
   levels: levelList,
   title,
   resume() { paused = false; show(null); },
-  clear() { game.pieces = []; again(); paused = false; },
+  /** Everything back in the tray. Retry leaves the pieces where they are. */
+  reset() { input.drop(); game.pieces = []; paused = false; again(); },
+  retry() { paused = false; again(); },
+  hint: askHint,
   mute() { save.muted = !save.muted; setMuted(save.muted); keep(); $('mute').textContent = `Sound: ${save.muted ? 'off' : 'on'}`; },
   replay: again,
   next() { if (level.id === LEVELS.length) levelList(); else load(level.id + 1); },
@@ -330,6 +335,15 @@ document.addEventListener('click', (ev) => {
   acts[b.dataset.act](b);
 });
 $('go').onclick = () => { if (mode === 'setup') light(); else if (mode !== 'won') again(); };
+$('tray').addEventListener('click', (ev) => {
+  const slot = ev.target.closest('.slot.placed');
+  if (!slot || !game.canEdit() || input.ghost) return;
+  const k = game.pieces.map((p) => p.kind).lastIndexOf(slot.dataset.kind);
+  if (k < 0) return;
+  game.pieces.splice(k, 1);
+  sfx.pick();
+  game.changed();
+});
 $('ask').onclick = () => { sfx.tap(); askHint(); };
 $('back').onclick = () => { sfx.tap(); levelList(); };
 $('menu').onclick = () => {
@@ -337,6 +351,8 @@ $('menu').onclick = () => {
   if (mode === 'won') return;
   paused = true;
   $('mute').textContent = `Sound: ${save.muted ? 'off' : 'on'}`;
+  $('pause').querySelector('[data-act=retry]').disabled = mode === 'setup';
+  $('pause').querySelector('[data-act=reset]').disabled = $('reset').disabled;
   show('pause');
   checkBuild();
 };

@@ -129,7 +129,7 @@ function vaultFront(v, s) {
 // --- what is in the hand ------------------------------------------------------------------
 
 const HELD = { powder: [17, 21], oil: [14.7, 21], water: [14.7, 21], ice: [14, 14], wood: [34, 5.4], stone: [28, 7.4],
-  gas: [14.7, 21], salt: [17, 21], copper: [34, 5.8], weight: [14, 11] };
+  gas: [14.7, 21], salt: [17, 21], copper: [34, 7.4], weight: [14, 11] };
 
 function drawHeld(g, time) {
   const [w, h] = HELD[g.kind];

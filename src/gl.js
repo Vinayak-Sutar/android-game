@@ -22,7 +22,7 @@ in vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }`;
 const WORLD = `#version 300 es
 precision highp float;
 precision highp int;
-uniform sampler2D uGrid, uField, uLight, uRock, uMats;
+uniform sampler2D uGrid, uField, uLight, uRock, uMats, uMats2;
 uniform vec2 uOrg, uRes;
 uniform float uPer, uTime;
 uniform vec3 uTint;
@@ -39,6 +39,11 @@ float noise(vec2 p){
 vec3 mats(vec2 p, vec2 quarter, float size){
   vec2 uv = p / size;
   return textureGrad(uMats, quarter*.5 + fract(uv)*.49 + .005, dFdx(uv)*.5, dFdy(uv)*.5).rgb;
+}
+/* The second sheet is laid out mirrored, so it has no seams. */
+vec3 metal(vec2 p, vec2 quarter, float size){
+  vec2 uv = p / size;
+  return textureGrad(uMats2, quarter*.5 + abs(fract(uv*.5)*2. - 1.)*.49 + .005, dFdx(uv)*.5, dFdy(uv)*.5).rgb;
 }
 vec4 field(vec2 p){ return texture(uField, p / SIZE); }
 
@@ -67,24 +72,24 @@ vec4 paint(int m, vec2 p, vec4 cell, float A, float f, float d, vec2 gd, float h
     c = mats(p, vec2(0,1), m == SCRAP ? 9. : 26.) * (m == VAULT ? .82 : 1.02);
     c += vec3(.32,.36,.42) * up * rim; c *= 1. - .55 * down * rim;
   } else if (m == HEAVY) {
-    c = mats(p, vec2(0,1), 26.) * vec3(.42,.45,.62);
+    c = metal(p, vec2(1,0), 24.) * 1.5;
     c += vec3(.26,.28,.38) * up * rim; c *= 1. - .6 * down * rim;
   } else if (m == COPPER) {
-    float l = dot(mats(p, vec2(0,1), 20.), vec3(.33));
-    c = vec3(1.05,.52,.28) * (.42 + 1.05 * l);
+    c = metal(p, vec2(0,0), 22.) * 1.12;
     c += vec3(.42,.30,.20) * up * rim; c *= 1. - .5 * down * rim;
     c = mix(c, vec3(1.,.50,.14) * (1.05 + .2 * sin(uTime * 9. + p.x * .5)), cell.g * .75);
   } else if (m == GATE) {
-    float band = smoothstep(-.12, .12, sin((p.x + p.y) * .9));
-    c = mix(vec3(.13,.11,.20), vec3(1.,.76,.20), band);
+    vec2 uv = p / 13.;
+    c = textureGrad(uMats2, vec2(.505) + fract(uv)*.49, dFdx(uv)*.5, dFdy(uv)*.5).rgb * 1.12;
     c += vec3(.25) * up * rim; c *= 1. - .5 * down * rim;
   } else if (m == PLATE) {
     c = cell.g > .5 ? vec3(.30,.86,.42) : vec3(.95,.27,.27);
     c *= 1. + .35 * up * rim - .45 * down * rim;
   } else if (m == GLASS) {
-    float streak = smoothstep(.86, .97, sin((p.x - p.y) * .42));
-    c = vec3(.72,.92,1.) + .3 * streak;
-    al = .30 + .45 * rim + .25 * streak;
+    c = metal(p, vec2(0,1), 20.);
+    float streak = smoothstep(.80, .93, c.r);
+    c = c * 1.02 + .22 * streak;
+    al = .34 + .45 * rim + .26 * streak;
   } else if (m == GAS) {
     float n = noise(p * .22 + vec2(uTime * .35, -uTime * .2)) * .6 + noise(p * .5 - vec2(uTime * .3, 0.)) * .4;
     c = mix(vec3(.32,.86,.50), vec3(.80,1.,.72), n);
@@ -263,7 +268,7 @@ function texture(unit, filter, wrap) {
 function start() {
   world = program(VERT, WORLD);
   sprite = program(SVERT, SFRAG);
-  for (const n of ['uGrid', 'uField', 'uLight', 'uRock', 'uMats', 'uOrg', 'uRes', 'uPer', 'uTime', 'uTint']) U[n] = gl.getUniformLocation(world, n);
+  for (const n of ['uGrid', 'uField', 'uLight', 'uRock', 'uMats', 'uMats2', 'uOrg', 'uRes', 'uPer', 'uTime', 'uTint']) U[n] = gl.getUniformLocation(world, n);
   U.uMap = gl.getUniformLocation(sprite, 'uMap');
   U.uSheet = gl.getUniformLocation(sprite, 'uSheet');
   quad = gl.createBuffer();
@@ -279,7 +284,7 @@ function start() {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   tex.light = texture(2, gl.LINEAR, gl.CLAMP_TO_EDGE);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, LW, LH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-  for (const [unit, name] of [[3, 'rock'], [4, 'mats']]) {
+  for (const [unit, name] of [[3, 'rock'], [4, 'mats'], [6, 'mats2']]) {
     tex[name] = texture(unit, gl.LINEAR_MIPMAP_LINEAR, name === 'rock' ? gl.REPEAT : gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pics[name]);
     gl.generateMipmap(gl.TEXTURE_2D);
@@ -499,6 +504,7 @@ export function draw(s, { cam, per, time, dt, tint, behind, front }) {
   gl.enableVertexAttribArray(l);
   gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 0, 0);
   ['uGrid', 'uField', 'uLight', 'uRock', 'uMats'].forEach((n, k) => gl.uniform1i(U[n], k));
+  gl.uniform1i(U.uMats2, 6);
   gl.uniform2f(U.uOrg, cam.x, cam.y);
   gl.uniform2f(U.uRes, cv.width, cv.height);
   gl.uniform1f(U.uPer, per);
