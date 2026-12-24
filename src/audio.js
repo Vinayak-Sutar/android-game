@@ -71,6 +71,14 @@ export const sfx = {
   tap() { tone(520, 0.06, { type: 'triangle', vol: 0.12, to: 700 }); },
   pick() { tone(330, 0.08, { type: 'triangle', vol: 0.16, to: 520 }); buzz(6); },
   place() { tone(260, 0.09, { type: 'triangle', vol: 0.26, to: 150 }); hush(0.05, { vol: 0.12, from: 2400 }); buzz(12); },
+  /** Letting go: powder rustles, liquid glugs, solid things knock. */
+  drop(kind) {
+    if (kind === 'powder') hush(0.34, { vol: 0.2, from: 3400, to: 1500, type: 'bandpass', q: 0.8 });
+    else if (kind === 'oil' || kind === 'water') for (let k = 0; k < 4; k++) tone(330 - k * 24 + (kind === 'water' ? 130 : 0), 0.1, { vol: 0.13, to: 520 - k * 30, at: k * 0.075 });
+    else { sfx.place(); return; }
+    buzz([8, 30, 8]);
+  },
+  link() { tone(660, 0.09, { type: 'triangle', vol: 0.13 }); tone(990, 0.16, { type: 'triangle', vol: 0.13, at: 0.07 }); buzz(14); },
   no() { tone(170, 0.14, { type: 'square', vol: 0.06, to: 110 }); },
   match() { hush(0.35, { vol: 0.22, from: 3200, to: 900, type: 'bandpass' }); buzz(10); },
   catches() {

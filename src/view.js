@@ -266,27 +266,123 @@ function drawNogo(level) {
   }
 }
 
-/** The piece under the finger. `at` is where it would land, or null. */
-function drawGhost(g, time) {
+const edge = new Uint8Array(W * H);
+
+/** The pile or puddle a held piece would become, drawn over the board. */
+function drawLanding(land, time) {
   const c = cell;
-  const paint = (cx, cy, alpha, bad) => {
-    ctx.globalAlpha = alpha;
-    eachPieceCell(g.kind, cx, cy, (x, y) => {
-      colour(PIECES[g.kind].mat, 0, (x * 37 + y * 91) & 255, x, y, 99, 3, 0);
-      ctx.fillStyle = bad ? '#ff4d5e' : `rgb(${lit[0] | 0},${lit[1] | 0},${lit[2] | 0})`;
-      ctx.fillRect(x * c, y * c, c + 0.5, c + 0.5);
-    });
-    ctx.globalAlpha = 1;
-  };
-  if (g.at) {
-    paint(g.at.x, g.at.y, 0.9, false);
-    const { w, h } = pieceSize(g.kind);
-    ctx.strokeStyle = `rgba(255,255,255,${0.55 + 0.25 * Math.sin(time * 8)})`;
-    ctx.lineWidth = c * 0.5;
-    ctx.setLineDash([c * 2, c * 1.5]);
-    ctx.strokeRect((g.at.x - (w >> 1) - 1.5) * c, (g.at.y - (h >> 1) - 1.5) * c, (w + 3) * c, (h + 3) * c);
+  const { s, cells: list } = land;
+  for (const i of list) edge[i] = 1;
+  ctx.globalAlpha = 0.62 + 0.14 * Math.sin(time * 6);
+  for (const i of list) {
+    const x = i % W;
+    const y = (i / W) | 0;
+    colour(s.mat[i], 0, s.shade[i], x, y, y > 0 ? s.mat[i - W] : 0, 3, 0);
+    ctx.fillStyle = `rgb(${lit[0] | 0},${lit[1] | 0},${lit[2] | 0})`;
+    ctx.fillRect(x * c, y * c, c, c);
+  }
+  // A light line around the whole shape, so it reads as "this is where it goes".
+  ctx.globalAlpha = 0.9;
+  ctx.fillStyle = '#ffffff';
+  const t = Math.max(1, c * 0.32);
+  for (const i of list) {
+    const x = i % W;
+    const y = (i / W) | 0;
+    if (y === 0 || !edge[i - W]) ctx.fillRect(x * c, y * c - t, c, t);
+    if (y === H - 1 || !edge[i + W]) ctx.fillRect(x * c, (y + 1) * c, c, t);
+    if (x === 0 || !edge[i - 1]) ctx.fillRect(x * c - t, y * c, t, c);
+    if (x === W - 1 || !edge[i + 1]) ctx.fillRect((x + 1) * c, y * c, t, c);
+  }
+  ctx.globalAlpha = 1;
+  for (const i of list) edge[i] = 0;
+}
+
+/** What is in the hand: a bag or flask of something loose, or the solid thing. */
+function drawHeld(g, time) {
+  const c = cell;
+  const p = PIECES[g.kind];
+  const bad = !g.at;
+  const solid = !p.r;
+  const cx = g.x;
+  const cy = g.y;
+  const half = solid ? p.h / 2 : p.r + 2;
+  let bottom = 0;
+  if (g.land) for (const i of g.land.cells) bottom = Math.max(bottom, (i / W) | 0);
+  if (g.at && bottom > cy + half + 5) {        // the way down
+    ctx.strokeStyle = 'rgba(255,255,255,.4)';
+    ctx.lineWidth = c * 0.6;
+    ctx.setLineDash([c * 1.4, c * 2]);
+    ctx.lineDashOffset = -time * c * 14;
+    ctx.beginPath(); ctx.moveTo(g.at.x * c, (cy + half) * c); ctx.lineTo(g.at.x * c, bottom * c); ctx.stroke();
     ctx.setLineDash([]);
-  } else paint(Math.round(g.x), Math.round(g.y), 0.45, true);
+  }
+  ctx.save();
+  ctx.translate(cx * c, cy * c);
+  ctx.globalAlpha = bad ? 0.5 : solid ? 0.95 : 1;
+  if (!solid) {
+    ctx.fillStyle = 'rgba(12,6,24,.35)';
+    ctx.beginPath(); ctx.arc(0, c * 1.4, (p.r + 2) * c, 0, 7); ctx.fill();
+  }
+  eachPieceCell(g.kind, 0, 0, (x, y) => {
+    colour(p.mat, 0, (x * 37 + y * 91) & 255, x + 40, y + 40, 99, 3, 0);
+    ctx.fillStyle = bad ? '#ff4d5e' : `rgb(${lit[0] | 0},${lit[1] | 0},${lit[2] | 0})`;
+    ctx.fillRect(x * c, y * c, c + 0.5, c + 0.5);
+  });
+  if (!solid) {
+    const cloth = p.mat === POWDER;
+    ctx.strokeStyle = cloth ? '#ffd9b0' : 'rgba(255,255,255,.85)';
+    ctx.lineWidth = c * 1.1;
+    ctx.beginPath(); ctx.arc(c / 2, c / 2, (p.r + 1.2) * c, 0, 7); ctx.stroke();
+    ctx.fillStyle = cloth ? '#ffd9b0' : '#d7a467';
+    ctx.fillRect(-c * 2, -(p.r + 4) * c, c * 5, c * 3);
+    if (!cloth) { ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.beginPath(); ctx.ellipse(-c * 3, -c * 3, c * 1.1, c * 2.2, 0.7, 0, 7); ctx.fill(); }
+  } else {
+    const { w, h } = pieceSize(g.kind);
+    ctx.strokeStyle = bad ? '#ffb3ba' : '#fff';
+    ctx.lineWidth = c * 0.5;
+    ctx.strokeRect(-(w >> 1) * c, -(h >> 1) * c, w * c, h * c);
+  }
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+/** Marks where pieces meet something: amber = fire crosses, blue = water. */
+function drawTouch(t, time) {
+  const c = cell;
+  const x = (t.x + 0.5) * c;
+  const y = (t.y + 0.5) * c;
+  const p = 0.5 + 0.5 * Math.sin(time * 5 + t.x);
+  ctx.fillStyle = t.wet ? 'rgba(63,167,255,.35)' : 'rgba(255,190,60,.35)';
+  ctx.beginPath(); ctx.arc(x, y, c * (3 + p * 1.2), 0, 7); ctx.fill();
+  ctx.fillStyle = t.wet ? '#9fdcff' : '#ffe08a';
+  ctx.strokeStyle = 'rgba(20,10,30,.8)';
+  ctx.lineWidth = c * 0.6;
+  ctx.beginPath();
+  if (t.wet) {                                 // a drop
+    ctx.moveTo(x, y - c * 2.6);
+    ctx.quadraticCurveTo(x + c * 2.4, y + c * 0.4, x, y + c * 1.8);
+    ctx.quadraticCurveTo(x - c * 2.4, y + c * 0.4, x, y - c * 2.6);
+  } else {                                     // a four-pointed spark
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4 + time * 0.8;
+      const r = c * (k % 2 ? 0.9 : 2.5 + p * 0.5);
+      ctx[k ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r, y + Math.sin(a) * r);
+    }
+    ctx.closePath();
+  }
+  ctx.stroke(); ctx.fill();
+}
+
+/** The held powder's blast: anything outside this ring is safe from it. */
+function drawReach(q, time) {
+  const c = cell;
+  ctx.strokeStyle = 'rgba(255,150,80,.75)';
+  ctx.fillStyle = 'rgba(255,120,60,.1)';
+  ctx.lineWidth = c * 0.6;
+  ctx.setLineDash([c * 2.4, c * 1.8]);
+  ctx.lineDashOffset = -time * c * 5;
+  ctx.beginPath(); ctx.arc(q.x * c, q.y * c, q.r * c, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.setLineDash([]);
 }
 
 // --- effects -----------------------------------------------------------------
@@ -319,6 +415,12 @@ export function opened(e) {
   }
 }
 
+/** A piece has just come to rest against something. */
+export function link(t) {
+  rings.push({ x: t.x, y: t.y, r: 1, to: 11, t: 0, col: t.wet ? '110,195,255' : '255,214,140' });
+  for (let k = 0; k < 6; k++) spark(t.x, t.y, R(-26, 26), R(-46, -8), R(0.2, 0.5), t.wet ? '#9fdcff' : '#ffe08a', 0.9);
+}
+
 export function chips(i) {
   const x = i % W;
   const y = (i / W) | 0;
@@ -338,7 +440,7 @@ function drawFx(dt) {
     if (q.t >= 1) { rings.splice(k, 1); continue; }
     if (q.t < 0) continue;
     const r = q.r + (q.to - q.r) * (1 - (1 - q.t) ** 3);
-    ctx.strokeStyle = `rgba(255,214,140,${0.75 * (1 - q.t)})`;
+    ctx.strokeStyle = `rgba(${q.col || '255,214,140'},${0.75 * (1 - q.t)})`;
     ctx.lineWidth = c * (3.2 * (1 - q.t) + 0.4);
     ctx.beginPath(); ctx.arc(q.x * c, q.y * c, r * c, 0, 7); ctx.stroke();
   }
@@ -385,7 +487,7 @@ function drawDied(i, time) {
   ctx.setLineDash([]);
 }
 
-/** opts: { setup, ghost, died, time, dt } */
+/** opts: { setup, ghost, touching, died, time, dt } */
 export function render(s, opts) {
   const { time, dt } = opts;
   paintCells(s);
@@ -412,7 +514,16 @@ export function render(s, opts) {
   for (const v of s.vaults) drawVault(v, s);
   glow();
   drawMatch(s, s.level, opts.setup, time);
-  if (opts.ghost) drawGhost(opts.ghost, time);
+  for (const t of opts.touching || []) drawTouch(t, time);
+  if (opts.ghost) {
+    const g = opts.ghost;
+    if (g.land) {
+      if (g.land.reach) drawReach(g.land.reach, time);
+      drawLanding(g.land, time);
+    }
+    drawHeld(g, time);
+    if (g.land) for (const t of g.land.touch) drawTouch(t, time);
+  }
   if (opts.died >= 0) drawDied(opts.died, time);
   drawFx(dt);
   ctx.setTransform(1, 0, 0, 1, 0, 0);

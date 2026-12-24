@@ -1,7 +1,7 @@
 // The game itself: screens, the setup / run / result flow, and the clock.
 
 import { LEVELS } from './levels.js';
-import { createSim, step, failReason, W } from './sim.js';
+import { createSim, step, fork, addPiece, pourStep, contacts, failReason, W } from './sim.js';
 import { PIECES, POWDER } from './materials.js';
 import * as view from './view.js';
 import { setupInput } from './input.js';
@@ -34,17 +34,68 @@ const slow = { rate: 1, want: 1, until: 0, next: 0, zoom: 1 };
 const game = {
   get level() { return level; },
   pieces: [],
+  get sim() { return sim; },
   canEdit: () => mode === 'setup' && !paused,
   changed() { rebuild(); drawTray(); },
   picked() { wake(); sfx.pick(); },
-  placed() { sfx.place(); },
+  settled,
+  /** Let go over the board: the last piece is still in the air, and pours. */
+  dropped(world) {
+    sim = fork(world);
+    addPiece(sim, game.pieces.at(-1), game.pieces.length);
+    pouring = 1;
+    sfx.drop(game.pieces.at(-1).kind);
+    drawTray();
+  },
   refused(onBoard) { if (onBoard) sfx.no(); else sfx.tap(); },
   tapMatch() { light(); },
   tapBoard() { if (mode === 'lost') again(); },
 };
 const input = setupInput(game);
 
-function rebuild() { sim = createSim(level, game.pieces); }
+let pouring = 0;             // frames since a piece was let go, 0 = all at rest
+let touching = [];           // where placed pieces meet cord, fuel or water
+
+// The board with the current pieces at rest. Kept, so lighting it or trying
+// again does not pour everything a second time.
+let rest = null;
+const restKey = () => level.id + JSON.stringify(game.pieces);
+function settled() {
+  if (!rest || rest.key !== restKey()) rest = { key: restKey(), s: createSim(level, game.pieces) };
+  return rest.s;
+}
+
+function rebuild() {
+  sim = fork(settled());
+  pouring = 0;
+  touching = contacts(sim);
+}
+
+/** Runs the last dropped piece down, faster and faster, then says what it touched. */
+function pour() {
+  const n = Math.min(7, 1 + (pouring++ >> 2));
+  for (let k = 0; k < n; k++) {
+    if (pourStep(sim)) continue;
+    pouring = 0;
+    rest = { key: restKey(), s: fork(sim) };
+    touching = contacts(sim);
+    const mine = touching.filter((c) => c.id === game.pieces.length);
+    for (const c of mine) view.link(c);
+    if (mine.some((c) => c.wet)) sfx.hiss(); else if (mine.length) sfx.link();
+    guide(mine);
+    return;
+  }
+}
+
+/** The first levels say in words what the marks mean. */
+function guide(mine) {
+  const { kind } = game.pieces.at(-1);
+  if (level.id > 3 || kind === 'stone') return;
+  if (mine.some((c) => c.wet)) tip('Water is touching it there. Wet things will not burn.');
+  else if (mine.length > 1) tip('Fire can cross here now. Tap the match.');
+  else if (mine.length) tip('It touches in one place. Fire also needs a way out.');
+  else tip('Nothing touches it, so fire cannot reach it.');
+}
 
 // --- the tray --------------------------------------------------------------------
 
@@ -323,8 +374,10 @@ function advance(dt) {
   }
   if (mode === 'demo' && sim.state !== 'run') { demoEnd += dt; if (demoEnd > 3.4) demo(); }
 
+  if (mode === 'setup' && pouring) pour();
+
   view.render(sim, {
-    setup: mode === 'setup', ghost: input.ghost, died: mode === 'lost' && !sim.hurt ? sim.lastHot : -1, time, dt,
+    setup: mode === 'setup', ghost: input.ghost, touching: mode === 'setup' && !pouring ? touching : [], died: mode === 'lost' && !sim.hurt ? sim.lastHot : -1, time, dt,
   });
 }
 

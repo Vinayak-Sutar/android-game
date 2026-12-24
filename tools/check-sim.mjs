@@ -1,7 +1,7 @@
 // The pixel world on its own: same setup, same ending; nothing leaks; fast.
 //   node tools/check-sim.mjs
 
-import { createSim, step, hash, W, H } from '../src/sim.js';
+import { createSim, step, hash, fork, addPiece, settle, pourStep, SNAP, W, H } from '../src/sim.js';
 import { LEVELS } from '../src/levels.js';
 import { EMPTY, STONE, WOOD, OIL, WATER, ICE, POWDER, FUSE } from '../src/materials.js';
 
@@ -15,9 +15,45 @@ const run = (s, n) => { for (let k = 0; k < n; k++) { step(s); s.events.length =
   let same = true;
   for (const l of LEVELS) {
     const p = l.solution.map(([kind, x, y]) => ({ kind, x, y }));
-    if (hash(run(createSim(l, p), 700)) !== hash(run(createSim(l, p), 700))) same = false;
+    if (hash(run(createSim(l, p), 700)) !== hash(run(fork(createSim(l, p)), 700))) same = false;
   }
   ok('same setup, same ending', same);
+}
+{ // What the player sees while setting up is what the match finds.
+  let slow = 0;
+  let lost = 0;
+  let shifted = 0;
+  let restless = 0;
+  let r = 12345;
+  const rnd = (n) => { r = (r * 16807) % 2147483647; return r % n; };
+  for (const l of LEVELS) {
+    const base = createSim(l);
+    for (let k = 0; k < 25; k++) {
+      const p = { kind: l.tray[rnd(l.tray.length)], x: rnd(W / SNAP) * SNAP, y: rnd(H / SNAP) * SNAP };
+      const s = fork(base);
+      if (!addPiece(s, p, 1)) continue;
+      const before = s.own.filter(Boolean).length;
+      const t = performance.now();
+      settle(s);
+      slow = Math.max(slow, performance.now() - t);
+      if (s.pass > 900) restless++;
+      if (s.own.filter(Boolean).length !== before) lost++;
+      // Dropped live, one moment at a time, it must end up exactly the same.
+      const live = createSim(l, [p], { live: true });
+      while (pourStep(live));
+      if (hash(live) !== hash(createSim(l, [p])) || hash(live) !== hash(s)) shifted++;
+    }
+  }
+  ok('the preview is what you get', !shifted && !lost, `${shifted} differ, ${lost} lose cells`);
+  ok('everything comes to rest', !restless, `${restless} still moving`);
+  // Spread over frames in the game, so this is how long it takes to show, not a stutter.
+  ok('the preview is quick', slow < 150, `slowest ${slow.toFixed(1)} ms`);
+  // And lighting it must not make dry powder shift.
+  const l = LEVELS[0];
+  const s = createSim(l, [{ kind: 'powder', x: 57, y: 60 }]);
+  const was = s.mat.slice();
+  run(s, 39);
+  ok('settled powder stays put', s.mat.every((m, i) => m === was[i]));
 }
 { // With no fire about, nothing appears or vanishes.
   const s = lab((b) => {

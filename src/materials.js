@@ -31,8 +31,8 @@ export const PIECES = {
   oil: { mat: OIL, r: 7, label: 'Oil' },
   water: { mat: WATER, r: 7, label: 'Water' },
   ice: { mat: ICE, w: 13, h: 13, label: 'Ice' },
-  wood: { mat: WOOD, w: 27, h: 4, label: 'Wood' },
-  stone: { mat: STONE, w: 21, h: 5, label: 'Stone' },
+  wood: { mat: WOOD, w: 33, h: 4, label: 'Wood' },
+  stone: { mat: STONE, w: 27, h: 5, label: 'Stone' },
 };
 
 /** Calls fn(x, y) for every cell of a piece centred on (cx, cy). */

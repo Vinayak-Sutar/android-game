@@ -21,9 +21,9 @@ export const LEVELS = [
     solution: [['powder', 57, 102]],
     draw(b) {
       b.rect(STONE, 0, 120, 120, 60);
-      b.rect(EMPTY, 44, 120, 27, 5);
-      b.fuse([12, 116], [12, 118], [45, 118], [45, 123]);
-      b.fuse([69, 123], [69, 118], [77, 118], [77, 104], [86, 104], [86, 108]);
+      b.rect(EMPTY, 47, 120, 21, 5);
+      b.fuse([12, 116], [12, 118], [47, 118], [47, 123]);
+      b.fuse([66, 123], [66, 118], [77, 118], [77, 104], [86, 104], [86, 108]);
       b.rect(STONE, 81, 107, 3, 13);
       b.rect(POWDER, 84, 109, 8, 11);
       b.vault(92, 98, 24, 22, 110);
@@ -54,26 +54,28 @@ export const LEVELS = [
   {
     id: 3,
     name: 'Keep it dry',
-    tip: 'Wet powder will not fire.',
+    tip: 'Wet powder will not fire. Put a lid on it.',
     match: [6, 122],
     tray: ['stone', 'powder'],
     par: 2,
-    solution: [['stone', 63, 123], ['powder', 24, 117]],
+    solution: [['stone', 78, 93], ['powder', 24, 105]],
     draw(b) {
-      b.rect(STONE, 0, 162, 120, 18);
-      b.rect(STONE, 0, 128, 46, 6);
-      b.rect(EMPTY, 14, 128, 21, 4);
-      b.fuse([6, 124], [6, 126], [14, 126], [14, 130]);
-      b.fuse([33, 130], [33, 126], [37, 126], [37, 112], [45, 112], [45, 126], [60, 126], [60, 135]);
-      b.rect(STONE, 52, 132, 4, 30);
-      b.rect(STONE, 52, 148, 40, 14);
-      b.rect(POWDER, 56, 136, 12, 12);
-      b.vault(68, 126, 24, 22, 110);
-      b.rect(IRON, 57, 52, 3, 32);
-      b.rect(IRON, 93, 52, 3, 32);
-      b.rect(IRON, 57, 82, 39, 3);
-      b.rect(EMPTY, 81, 82, 2, 3);
-      b.rect(WATER, 60, 64, 33, 18);
+      b.rect(STONE, 0, 128, 109, 52);
+      b.rect(STONE, 109, 172, 11, 8);
+      b.rect(EMPTY, 17, 128, 18, 4);
+      b.fuse([6, 124], [6, 126], [17, 126], [17, 130]);
+      // The cord goes underground, below the drain, and up into the cup.
+      // It lights the powder from the top, where the water lands.
+      b.rect(EMPTY, 41, 128, 25, 14);
+      b.rect(STONE, 66, 106, 6, 22);
+      b.fuse([33, 128], [33, 146], [68, 146], [68, 115], [75, 115]);
+      b.rect(POWDER, 72, 117, 13, 11);
+      b.vault(85, 106, 24, 22, 110);
+      b.rect(IRON, 59, 52, 3, 32);
+      b.rect(IRON, 95, 52, 3, 32);
+      b.rect(IRON, 59, 82, 39, 3);
+      b.rect(EMPTY, 77, 82, 2, 3);
+      b.rect(WATER, 62, 64, 33, 18);
     },
   },
   {
@@ -82,8 +84,8 @@ export const LEVELS = [
     tip: 'Heat melts ice. Oil still burns on top of water.',
     match: [8, 122],
     tray: ['oil', 'oil'],
-    par: 1,
-    solution: [['oil', 39, 111]],
+    par: 2,
+    solution: [['oil', 39, 105], ['oil', 72, 105]],
     draw(b) {
       b.rect(STONE, 0, 128, 120, 52);
       b.rect(EMPTY, 30, 128, 52, 6);
@@ -99,7 +101,7 @@ export const LEVELS = [
   {
     id: 5,
     name: 'Slow bridge',
-    tip: 'Wood stays where you put it and burns slowly.',
+    tip: 'A plank bridges the drop, and burns slowly.',
     match: [6, 96],
     tray: ['wood', 'oil'],
     par: 2,
@@ -142,11 +144,11 @@ export const LEVELS = [
   {
     id: 7,
     name: 'Rise up',
-    tip: 'Oil floats.',
+    tip: 'Oil floats on water.',
     match: [8, 104],
     tray: ['water', 'oil'],
-    par: 1,
-    solution: [['oil', 24, 99]],
+    par: 2,
+    solution: [['water', 48, 99], ['oil', 48, 90]],
     draw(b) {
       b.rect(STONE, 0, 110, 36, 70);
       b.rect(STONE, 60, 110, 60, 70);
@@ -161,11 +163,11 @@ export const LEVELS = [
   {
     id: 8,
     name: 'Thick door',
-    tip: 'One keg only dents this one.',
+    tip: 'One bag only dents this door. Pack it close.',
     match: [8, 110],
     tray: ['powder', 'powder', 'oil'],
     par: 3,
-    solution: [['oil', 36, 102], ['powder', 72, 96], ['powder', 72, 78]],
+    solution: [['oil', 36, 102], ['powder', 78, 90], ['powder', 78, 60]],
     draw(b) {
       b.rect(STONE, 0, 116, 120, 64);
       b.fuse([8, 112], [8, 114], [18, 114], [18, 119]);
@@ -173,7 +175,7 @@ export const LEVELS = [
       b.fuse([51, 119], [51, 114], [60, 114]);
       b.rect(EMPTY, 60, 116, 24, 6);
       b.rect(POWDER, 60, 117, 24, 5);
-      b.vault(84, 88, 32, 34, 500);
+      b.vault(84, 88, 32, 34, 780);
     },
   },
   {
@@ -215,9 +217,9 @@ export const LEVELS = [
     draw(b) {
       // Top shelf: a gap to fill.
       b.rect(STONE, 0, 38, 98, 7);
-      b.rect(EMPTY, 25, 38, 28, 5);
-      b.fuse([6, 34], [6, 36], [26, 36], [26, 42]);
-      b.fuse([51, 42], [51, 36], [100, 36], [100, 80]);
+      b.rect(EMPTY, 28, 38, 22, 5);
+      b.fuse([6, 34], [6, 36], [28, 36], [28, 42]);
+      b.fuse([48, 42], [48, 36], [100, 36], [100, 80]);
       // Middle shelf: a wall of ice.
       b.rect(STONE, 18, 82, 102, 7);
       b.rect(EMPTY, 46, 82, 50, 5);

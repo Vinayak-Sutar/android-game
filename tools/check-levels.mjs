@@ -7,7 +7,7 @@
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { availableParallelism } from 'node:os';
 import { LEVELS } from '../src/levels.js';
-import { createSim, step, hash, buildLevel, pieceCells, W, H, SNAP } from '../src/sim.js';
+import { createSim, step, hash, addPiece, settle, W, H, SNAP } from '../src/sim.js';
 
 function play(level, pieces) {
   const s = createSim(level, pieces);
@@ -18,16 +18,15 @@ function play(level, pieces) {
 function randomSetup(level, rnd) {
   const tray = [...level.tray];
   const want = 1 + Math.floor(rnd() * tray.length);
-  const { mat } = buildLevel(level);
+  const world = createSim(level);
   const out = [];
   while (out.length < want) {
     const [kind] = tray.splice(Math.floor(rnd() * tray.length), 1);
     for (let t = 0; t < 200; t++) {
       const x = Math.floor((rnd() * W) / SNAP) * SNAP;
       const y = Math.floor((rnd() * H) / SNAP) * SNAP;
-      const cells = pieceCells(mat, level, kind, x, y);
-      if (!cells) continue;
-      for (const i of cells) mat[i] = 1;
+      if (!addPiece(world, { kind, x, y }, out.length + 1)) continue;
+      settle(world);
       out.push({ kind, x, y });
       break;
     }
@@ -46,7 +45,14 @@ if (!isMainThread) {
     const s = play(level, p);
     if (s.state === 'won') wins.push(p);
   }
-  parentPort.postMessage({ id, tries, wins });
+  // The right idea, placed carelessly: every piece up to two steps off.
+  let near = 0;
+  const loose = Math.ceil(tries / 4);
+  for (let k = 0; k < loose; k++) {
+    const off = () => (Math.floor(rnd() * 5) - 2) * SNAP;
+    if (play(level, level.solution.map(([kind, x, y]) => ({ kind, x: x + off(), y: y + off() }))).state === 'won') near++;
+  }
+  parentPort.postMessage({ id, tries, wins, near, loose });
 } else {
   const tries = Number(process.argv[2] ?? 240);
   const only = Number(process.argv[3] ?? 0);
@@ -57,11 +63,11 @@ if (!isMainThread) {
     const a = play(level, sol);
     const b = play(level, sol);
     const none = play(level, []);
-    const { mat } = buildLevel(level);
-    const fits = sol.every((p) => {
-      const c = pieceCells(mat, level, p.kind, p.x, p.y);
-      for (const i of c || []) mat[i] = 1;
-      return c && p.x % SNAP === 0 && p.y % SNAP === 0;
+    const world = createSim(level);
+    const fits = sol.every((p, k) => {
+      const ok = addPiece(world, p, k + 1);
+      settle(world);
+      return ok && p.x % SNAP === 0 && p.y % SNAP === 0;
     });
     const tray = [...level.tray];
     const owned = sol.every((p) => { const i = tray.indexOf(p.kind); if (i < 0) return false; tray.splice(i, 1); return true; });
@@ -78,13 +84,13 @@ if (!isMainThread) {
   const jobs = [];
   const parts = Math.max(1, Math.ceil((threads * 2) / levels.length));
   for (const l of levels) for (let k = 0; k < parts; k++) jobs.push({ id: l.id, tries: Math.ceil(tries / parts), seed: 1 + l.id * 1000 + k * 77 });
-  const got = new Map(levels.map((l) => [l.id, { n: 0, wins: [] }]));
+  const got = new Map(levels.map((l) => [l.id, { n: 0, wins: [], near: 0, loose: 0 }]));
   const run = () => new Promise((done, fail) => {
     const next = () => {
       const job = tries && jobs.shift();
       if (!job) { done(); return; }
       const w = new Worker(new URL(import.meta.url), { workerData: job });
-      w.on('message', (m) => { const g = got.get(m.id); g.n += m.tries; g.wins.push(...m.wins); });
+      w.on('message', (m) => { const g = got.get(m.id); g.n += m.tries; g.wins.push(...m.wins); g.near += m.near; g.loose += m.loose; });
       w.on('error', fail);
       w.on('exit', next);
     };
@@ -100,7 +106,8 @@ if (!isMainThread) {
     const fewest = g.wins.reduce((m, w) => Math.min(m, w.length), 99);
     console.log(`${String(b.level.id).padStart(2)} ${b.level.name.padEnd(13)} ${b.faults.length ? 'FAIL ' + b.faults.join(', ') : 'ok'}`
       + `  ${b.secs.toFixed(1)}s, ${b.booms} booms, hp left ${b.spare}`
-      + `  | random: ${g.wins.length}/${g.n} win, ${ideas.size} ideas${g.wins.length ? `, fewest pieces ${fewest} (par ${b.level.par})` : ''}`);
+      + `  | random: ${g.wins.length}/${g.n} win, ${ideas.size} ideas${g.wins.length ? `, fewest pieces ${fewest} (par ${b.level.par})` : ''}`
+      + (g.loose ? `  | right idea, up to ${SNAP * 2} cells off: ${Math.round((g.near * 100) / g.loose)}%` : ''));
   }
   // Setups that beat par are either a clever trick or a leak. Look at them.
   for (const b of base) {

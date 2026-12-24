@@ -81,7 +81,7 @@ export function buildLevel(level) {
  * cells joined to the centre count.
  */
 export function pieceCells(mat, level, kind, cx, cy) {
-  if (cx < 0 || cy < 0 || cx >= W || cy >= H) return null;
+  if (cx < 0 || cy < 0 || cx >= W || cy >= H || mat[cy * W + cx] !== EMPTY) return null;
   const want = new Set();
   let total = 0;
   let banned = false;
@@ -107,13 +107,16 @@ export function pieceCells(mat, level, kind, cx, cy) {
   return out.length * 100 >= total * 60 ? out : null;
 }
 
-/** pieces: [{ kind, x, y }], placed in order. One that does not fit is skipped. */
-export function createSim(level, pieces = []) {
+/**
+ * pieces: [{ kind, x, y }], placed in order. One that does not fit is skipped.
+ *
+ * Everything drops, pours and comes to rest before anything is lit, so what
+ * the player sees on the board is what the match will find. Each piece settles
+ * before the next is added. With `live`, the last one is left in the air for
+ * the caller to pour with pourStep().
+ */
+export function createSim(level, pieces = [], { live = false } = {}) {
   const { mat, aux, vaults } = buildLevel(level);
-  for (const p of pieces) {
-    const m = PIECES[p.kind].mat;
-    for (const i of pieceCells(mat, level, p.kind, p.x, p.y) || []) mat[i] = m;
-  }
   const s = {
     level, mat, aux, vaults,
     shade: new Uint8Array(W * H),
@@ -135,9 +138,172 @@ export function createSim(level, pieces = []) {
     fvx: new Int32Array(MAX_FLY), fvy: new Int32Array(MAX_FLY),
     fm: new Uint8Array(MAX_FLY), fa: new Uint8Array(MAX_FLY), fs: new Uint8Array(MAX_FLY),
     q: new Int32Array(W * H),
+    // Setting up: whose cell is it (0 = the level's own, else piece number),
+    // and the part of the board that may still be moving.
+    own: new Uint8Array(W * H),
+    box: [W, H, -1, -1],
+    pass: 0,
+    solid: null,             // cells of a plank, slab or block still dropping
+    still: true,
   };
   for (let i = 0; i < s.shade.length; i++) s.shade[i] = rnd(s) & 255;
+  pieces.forEach((p, k) => {
+    addPiece(s, p, k + 1);
+    if (!live || k < pieces.length - 1) settle(s);
+  });
   return s;
+}
+
+/** Puts a piece in the world, not yet settled. False if it does not fit. */
+export function addPiece(s, p, id) {
+  const cells = pieceCells(s.mat, s.level, p.kind, p.x, p.y);
+  if (!cells) return false;
+  const { box } = s;
+  for (const i of cells) {
+    const x = i % W;
+    const y = (i / W) | 0;
+    s.mat[i] = PIECES[p.kind].mat; s.own[i] = id;
+    if (x < box[0]) box[0] = x;
+    if (y < box[1]) box[1] = y;
+    if (x > box[2]) box[2] = x;
+    if (y > box[3]) box[3] = y;
+  }
+  // Lowest first, so the block can be moved down one cell at a time.
+  s.solid = PIECES[p.kind].r ? null : cells.slice().sort((a, b) => b - a);
+  s.pass = 0;
+  s.still = false;
+  return true;
+}
+
+/** A copy to try a piece in, or to light, without touching the original. Not for one mid-run. */
+export function fork(s) {
+  return { ...s, vaults: s.vaults.map((v) => ({ ...v })), stamp: s.stamp.slice(), mat: s.mat.slice(), aux: s.aux.slice(), shade: s.shade.slice(), own: s.own.slice(), box: s.box.slice(), solid: s.solid && s.solid.slice(), events: [] };
+}
+
+function pourSwap(s, a, b) {
+  for (const g of [s.mat, s.aux, s.shade, s.own]) { const t = g[a]; g[a] = g[b]; g[b] = t; }
+}
+
+/** Moves a solid piece down one cell, all of it or none. Stone sinks, wood and ice float. */
+function dropSolid(s) {
+  const { mat, own, solid, box } = s;
+  const id = own[solid[0]];
+  const m = mat[solid[0]];
+  for (const i of solid) {
+    const d = i + W;
+    if (d >= W * H) { s.solid = null; return false; }
+    if (own[d] === id || mat[d] === EMPTY || (m === STONE && (mat[d] === WATER || mat[d] === OIL))) continue;
+    s.solid = null;
+    return false;
+  }
+  for (let k = 0; k < solid.length; k++) {
+    pourSwap(s, solid[k], solid[k] + W);
+    solid[k] += W;
+  }
+  box[1] = Math.min(box[1], ((solid.at(-1) / W) | 0) - 1);
+  box[3] = Math.max(box[3], (solid[0] / W) | 0);
+  return true;
+}
+
+/**
+ * One moment of settling. Only the player's own pieces move; the level's
+ * tanks wait for the match. No chance involved. False once at rest.
+ */
+export function pourStep(s) {
+  if (s.still) return false;
+  const { mat, own } = s;
+  let moved = s.solid ? dropSolid(s) : false;
+  const [x0, y0, x1, y1] = s.box;
+  const next = [W, H, -1, -1];
+  const ltr = s.pass++ & 1;
+  for (let y = y1; y >= y0; y--) {
+    for (let c = x0; c <= x1; c++) {
+      const x = ltr ? c : x0 + x1 - c;
+      const i = y * W + x;
+      const m = mat[i];
+      if (!own[i] || (m !== POWDER && m !== OIL && m !== WATER)) continue;
+      const to = pourTo(mat, i, x, y, m, ltr ? 1 : -1);
+      if (to !== i) { pourSwap(s, i, to); moved = true; }
+      const tx = to % W;
+      const ty = (to / W) | 0;
+      // Both ends count: whatever was pushed aside is now where this came from.
+      if (Math.min(x, tx) < next[0]) next[0] = Math.min(x, tx);
+      if (Math.max(x, tx) > next[2]) next[2] = Math.max(x, tx);
+      if (y < next[1]) next[1] = y;
+      if (ty > next[3]) next[3] = ty;
+    }
+  }
+  // While a solid is dropping it may push liquid about anywhere it has been.
+  if (!s.solid) s.box = next;
+  if (!moved || s.pass > 900) s.still = true;
+  return !s.still;
+}
+
+// What each loose material can move down through: SINKS[m * 16 + there].
+const SINKS = new Uint8Array(256);
+for (const m of [POWDER, OIL, WATER]) SINKS[m * 16 + EMPTY] = 1;
+SINKS[WATER * 16 + OIL] = SINKS[POWDER * 16 + OIL] = SINKS[POWDER * 16 + WATER] = 1;
+
+function pourTo(mat, i, x, y, m, side) {
+  if (y === H - 1) return i;
+  const d = i + W;
+  const sink = m * 16;
+  if (SINKS[sink + mat[d]]) return d;
+  const free1 = x + side >= 0 && x + side < W && mat[i + side] === EMPTY;
+  const free2 = x - side >= 0 && x - side < W && mat[i - side] === EMPTY;
+  if (free1 && mat[d + side] === EMPTY) return d + side;
+  if (free2 && mat[d - side] === EMPTY) return d - side;
+  if (m === POWDER || (m === OIL && !free1 && !free2)) return i;
+  // A liquid runs along the surface to the nearest place it can go down.
+  let best = 0;
+  for (let o = side, n = 0; n < 2; n++, o = -o) {
+    for (let k = 1; k < W; k++) {
+      const nx = x + o * k;
+      if (nx < 0 || nx >= W || (mat[i + o * k] !== EMPTY && !(m === WATER && mat[i + o * k] === OIL))) break;
+      if (SINKS[sink + mat[d + o * k]]) { if (!best || k < Math.abs(best)) best = o * k; break; }
+    }
+  }
+  return best ? i + Math.sign(best) * Math.min(7, Math.abs(best)) : i;
+}
+
+export function settle(s) { while (pourStep(s)); return s; }
+
+/**
+ * Where the player's pieces touch something that matters, for the view.
+ * wet: false = fire can cross here. true = water is spoiling something here.
+ */
+export function contacts(s) {
+  const { mat, own } = s;
+  const out = [];
+  const add = (x, y, wet, id) => {
+    if (!out.some((o) => o.wet === wet && Math.abs(o.x - x) < 16 && Math.abs(o.y - y) < 16)) out.push({ x, y, wet, id });
+  };
+  const burns = (m) => m === POWDER || m === OIL || m === WOOD || m === FUSE;
+  for (let i = 0; i < mat.length; i++) {
+    if (!own[i]) continue;
+    const m = mat[i];
+    const x = i % W;
+    const y = (i / W) | 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (x + dx < 0 || x + dx >= W || y + dy < 0 || y + dy >= H) continue;
+        const j = i + dy * W + dx;
+        if (own[j] === own[i]) continue;
+        if (burns(m) && burns(mat[j])) add(x, y, false, own[i]);
+        else if ((m === POWDER && mat[j] === WATER) || (m === WATER && (mat[j] === POWDER || mat[j] === FUSE))) add(x, y, true, own[i]);
+      }
+    }
+  }
+  return out;
+}
+
+/** How far a powder pile's blast can reach: { x, y, r }, or null. */
+export function blastReach(s, id) {
+  let n = 0;
+  let sx = 0;
+  let sy = 0;
+  for (let i = 0; i < s.mat.length; i++) if (s.own[i] === id && s.mat[i] === POWDER) { n++; sx += i % W; sy += (i / W) | 0; }
+  return n ? { x: sx / n, y: sy / n, r: 5 + isqrt(n) } : null;
 }
 
 function rnd(s) {
@@ -421,6 +587,7 @@ function rise(s, i, x, y) {
 }
 
 export function step(s) {
+  if (!s.still) settle(s);
   const { mat, aux, stamp } = s;
   s.tick++;
   const now = s.tick & 255;

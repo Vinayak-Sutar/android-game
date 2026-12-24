@@ -3,3 +3,5 @@ PLAYBOOK.md
 .claude/
 node_modules/
 *.log
+# Full-size art originals. The game ships small copies from assets/
+art/
