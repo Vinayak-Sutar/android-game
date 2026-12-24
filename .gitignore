@@ -1,0 +1,5 @@
+# Private notes and local tooling
+PLAYBOOK.md
+.claude/
+node_modules/
+*.log
