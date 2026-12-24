@@ -8,7 +8,9 @@
 // from one sheet that is put together when the game starts.
 
 import { W, H } from './sim.js';
-import { EMPTY, FIRE, STEAM, SMOKE, OIL, WATER, POWDER, WOOD, FUSE, GOLD, VAULT } from './materials.js';
+import {
+  EMPTY, FIRE, STEAM, SMOKE, OIL, WATER, POWDER, WOOD, FUSE, GOLD, VAULT, GAS, SALT, COPPER, HEAVY, PLATE,
+} from './materials.js';
 import { SPRITES, pics } from './assets.js';
 
 const LW = W / 4;                              // the soft light map is 4 x 4 cells a dot
@@ -26,7 +28,8 @@ uniform float uPer, uTime;
 uniform vec3 uTint;
 out vec4 o;
 const vec2 SIZE = vec2(${W}., ${H}.);
-const int STONE=1, WOOD=2, OIL=3, WATER=4, ICE=5, POWDER=6, GOLD=10, VAULT=11, FUSE=12, SCRAP=13, IRON=14;
+const int STONE=1, WOOD=2, OIL=3, WATER=4, ICE=5, POWDER=6, GOLD=10, VAULT=11, FUSE=12, SCRAP=13, IRON=14,
+  GAS=15, SALT=16, COPPER=17, GLASS=18, HEAVY=19, GATE=20, PLATE=21;
 
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p){
@@ -63,16 +66,39 @@ vec4 paint(int m, vec2 p, vec4 cell, float A, float f, float d, vec2 gd, float h
   } else if (m == IRON || m == VAULT || m == SCRAP) {
     c = mats(p, vec2(0,1), m == SCRAP ? 9. : 26.) * (m == VAULT ? .82 : 1.02);
     c += vec3(.32,.36,.42) * up * rim; c *= 1. - .55 * down * rim;
+  } else if (m == HEAVY) {
+    c = mats(p, vec2(0,1), 26.) * vec3(.42,.45,.62);
+    c += vec3(.26,.28,.38) * up * rim; c *= 1. - .6 * down * rim;
+  } else if (m == COPPER) {
+    float l = dot(mats(p, vec2(0,1), 20.), vec3(.33));
+    c = vec3(1.05,.52,.28) * (.42 + 1.05 * l);
+    c += vec3(.42,.30,.20) * up * rim; c *= 1. - .5 * down * rim;
+    c = mix(c, vec3(1.,.50,.14) * (1.05 + .2 * sin(uTime * 9. + p.x * .5)), cell.g * .75);
+  } else if (m == GATE) {
+    float band = smoothstep(-.12, .12, sin((p.x + p.y) * .9));
+    c = mix(vec3(.13,.11,.20), vec3(1.,.76,.20), band);
+    c += vec3(.25) * up * rim; c *= 1. - .5 * down * rim;
+  } else if (m == PLATE) {
+    c = cell.g > .5 ? vec3(.30,.86,.42) : vec3(.95,.27,.27);
+    c *= 1. + .35 * up * rim - .45 * down * rim;
+  } else if (m == GLASS) {
+    float streak = smoothstep(.86, .97, sin((p.x - p.y) * .42));
+    c = vec3(.72,.92,1.) + .3 * streak;
+    al = .30 + .45 * rim + .25 * streak;
+  } else if (m == GAS) {
+    float n = noise(p * .22 + vec2(uTime * .35, -uTime * .2)) * .6 + noise(p * .5 - vec2(uTime * .3, 0.)) * .4;
+    c = mix(vec3(.32,.86,.50), vec3(.80,1.,.72), n);
+    al = .42 + .34 * n;
   } else if (m == WOOD) {
     c = mats(p, vec2(0,0), 25.) * 1.08;
     c += vec3(.30,.20,.10) * up * rim; c *= 1. - .5 * down * rim;
   } else if (m == ICE) {
     c = mats(p, vec2(1,0), 30.) * vec3(.80,.95,1.08);
     c += vec3(.35) * up * rim + vec3(.12,.16,.18) * rim; al = .93;
-  } else if (m == POWDER) {
+  } else if (m == POWDER || m == SALT) {
     float s = grain.y;
-    c = mix(vec3(.86,.17,.20), vec3(1.,.36,.30), s) * (1.10 - .34 * smoothstep(.25, .85, grain.x));
-    if (fract(s * 9.) < .12) c = mix(c, vec3(1.,.78,.62), .7 * (1. - smoothstep(.25, .6, grain.x)));
+    c = (m == SALT ? mix(vec3(.56,.80,.90), vec3(.88,.97,1.), s) : mix(vec3(.86,.17,.20), vec3(1.,.36,.30), s)) * (1.10 - .34 * smoothstep(.25, .85, grain.x));
+    if (fract(s * 9.) < .12) c = mix(c, m == SALT ? vec3(1.) : vec3(1.,.78,.62), .7 * (1. - smoothstep(.25, .6, grain.x)));
     c *= mix(1.08, .70, smoothstep(0., 10., d));
     c += vec3(.25,.14,.10) * up * rim; c *= 1. - .35 * down * rim;
   } else if (m == GOLD) {
@@ -95,8 +121,8 @@ vec4 paint(int m, vec2 p, vec4 cell, float A, float f, float d, vec2 gd, float h
     c += (oil ? vec3(.34,.34,.10) : vec3(.42,.34,.05)) * up * rim;
     al = oil ? .97 : .88;
   }
-  if (m == WOOD || m == FUSE || m == POWDER) {
-    c = mix(c, vec3(.13,.07,.06), smoothstep(.22, .6, heat) * (m == POWDER ? .2 : .85));
+  if (m == WOOD || m == FUSE || m == POWDER || m == SALT) {
+    c = mix(c, vec3(.13,.07,.06), smoothstep(.22, .6, heat) * (m == POWDER || m == SALT ? .2 : .85));
     c += vec3(1.,.40,.07) * smoothstep(.35, .95, heat) * (.35 + .9 * noise(p * 1.7 + vec2(0., uTime * 3.)));
   }
   return vec4(c, al);
@@ -110,9 +136,9 @@ void main(){
   vec3 wx = vec3(.5*(.5-f.x)*(.5-f.x), .75-f.x*f.x, .5*(.5+f.x)*(.5+f.x));
   vec3 wy = vec3(.5*(.5-f.y)*(.5-f.y), .75-f.y*f.y, .5*(.5+f.y)*(.5+f.y));
   vec3 dx = vec3(f.x-.5, -2.*f.x, f.x+.5), dy = vec3(f.y-.5, -2.*f.y, f.y+.5);
-  float w[15]; for (int k = 0; k < 15; k++) w[k] = 0.;
+  float w[22]; for (int k = 0; k < 22; k++) w[k] = 0.;
   int ms[9]; vec4 cs[9]; float ws[9];
-  float A = 0., G = 0.; vec2 g = vec2(0.);
+  float A = 0.; vec2 g = vec2(0.);
   grain = vec2(9., .5);
   for (int j = 0; j < 3; j++) for (int i = 0; i < 3; i++) {
     int k = j*3+i;
@@ -120,12 +146,12 @@ void main(){
     int m = int(t.r * 255. + .5); if (m >= 7 && m <= 9) m = 0;
     float q = wx[i]*wy[j];
     ms[k] = m; cs[k] = t; ws[k] = q; w[m] += q;
-    if (m == POWDER) {
+    if (m == POWDER || m == SALT) {
       vec2 at = vec2(i-1, j-1) + (vec2(fract(t.b * 37.), fract(t.b * 91.)) - .5) * .8;
       float r = length(f - at) * (.8 + .5 * fract(t.b * 53.));
       if (r < grain.x) grain = vec2(r, t.b);
     }
-    if (m > 0) { A += q; g += vec2(dx[i]*wy[j], wx[i]*dy[j]); if (t.a > .99) G += q; }
+    if (m > 0) { A += q; g += vec2(dx[i]*wy[j], wx[i]*dy[j]); }
   }
   int m1 = 0, m2 = 0; float b1 = 0., b2 = 0.;
   for (int k = 0; k < 9; k++) { int m = ms[k]; if (m > 0 && w[m] > b1) { b1 = w[m]; m1 = m; } }
@@ -155,12 +181,6 @@ void main(){
     vec4 c = paint(m1, p, t1, A, face, d, gd, fl.r);
     if (m2 > 0) c = mix(paint(m2, p, t2, A, face, d, gd, fl.r), c, smoothstep(-aa, aa, (b1 - b2) * .5));
     c.rgb *= 1. + glow * vec3(1.5, .85, .35);
-    if (G > .5 * A) {
-      c.rgb = mix(c.rgb, vec3(1.), .10);
-      c.a *= .66 + .12 * sin(uTime * 6.);
-      float line = 1. - smoothstep(.62, .74, A);
-      c = mix(c, vec4(1.), line * .95);
-    }
     c.a *= smoothstep(.5 - aa, .5 + aa, A);
     o = vec4(c.rgb * c.a, c.a) + o * (1. - c.a);
   }
@@ -351,19 +371,27 @@ export function burst(x, y, r) {
   }
 }
 
+let weights = {};                              // where each weight is: [x0, y0, x1, y1]
+
 /** Turns the cells into the four pictures the shader reads. */
-function prepare(s, ghost, dt) {
+function prepare(s, dt) {
   const { mat, aux, shade, own } = s;
   const n = W * H;
+  weights = {};
   const cool = Math.exp(-dt * 9);
   const thin = Math.exp(-dt * 1.5);
   const up = Math.min(0.9, dt * 26);
   for (let i = 0; i < n; i++) {
     const m = mat[i];
     const o = i * 4;
-    const burning = aux[i] && (m === OIL || m === WOOD || m === FUSE || m === POWDER);
-    grid[o] = m; grid[o + 1] = burning ? 255 : 0; grid[o + 2] = shade[i];
-    grid[o + 3] = own[i] === 0 ? 0 : own[i] === ghost ? 255 : 100;
+    const burning = aux[i] && (m === OIL || m === WOOD || m === FUSE || m === POWDER || m === SALT);
+    grid[o] = m; grid[o + 1] = burning || (m === COPPER && aux[i]) || (m === PLATE && s.plates[aux[i]].on) ? 255 : 0; grid[o + 2] = shade[i];
+    grid[o + 3] = own[i] === 0 || own[i] === 255 ? 0 : 100;
+    if (m === HEAVY && own[i]) {
+      const b = weights[own[i]] || (weights[own[i]] = [W, H, 0, 0]);
+      const x = i % W; const y = (i / W) | 0;
+      if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y;
+    }
     let h = heat[i] * cool;
     if (m === FIRE) h = Math.max(h, 0.62 + aux[i] * 0.035); else if (burning) h = Math.max(h, m === OIL ? 0.62 : 0.72);
     heat[i] = h > 1.2 ? 1.2 : h;
@@ -388,7 +416,7 @@ function prepare(s, ghost, dt) {
   // Cells to the nearest air, two passes.
   for (let i = 0; i < n; i++) {
     const m = mat[i];
-    if (m === EMPTY || m === FIRE || m === STEAM || m === SMOKE) { dist[i] = 0; continue; }
+    if (m === EMPTY || m === FIRE || m === STEAM || m === SMOKE || m === GAS) { dist[i] = 0; continue; }
     const x = i % W;
     let d = 45;
     if (i >= W) { d = Math.min(d, dist[i - W] + 3); if (x) d = Math.min(d, dist[i - W - 1] + 4); if (x < W - 1) d = Math.min(d, dist[i - W + 1] + 4); }
@@ -415,7 +443,7 @@ function prepare(s, ghost, dt) {
     fieldPx[o + 2] = steam[i] * 255;
     fieldPx[o + 3] = Math.min(255, dist[i] * 5.3);
     const q = ((y >> 2) * LW + (x >> 2)) * 3;
-    la[q] += heat[i] / 9;
+    la[q] += mat[i] === COPPER && aux[i] ? 0.09 : heat[i] / 9;
     if (dist[i]) la[q + 1] += 1 / 16;
   }
   for (let k = bursts.length - 1; k >= 0; k--) {
@@ -450,9 +478,9 @@ function upload(unit, t, w, h, data) {
  * cam: { x, y } the cell at the top left of the screen, per = cells per canvas
  * pixel. behind() and front() queue sprites with put().
  */
-export function draw(s, { cam, per, time, dt, tint, ghost = -1, behind, front }) {
+export function draw(s, { cam, per, time, dt, tint, behind, front }) {
   if (!gl || gl.isContextLost()) return;
-  prepare(s, ghost, dt);
+  prepare(s, dt);
   upload(0, tex.grid, W, H, grid);
   upload(1, tex.field, W, H, fieldPx);
   upload(2, tex.light, LW, LH, lightPx);
@@ -477,6 +505,7 @@ export function draw(s, { cam, per, time, dt, tint, ghost = -1, behind, front })
   gl.uniform1f(U.uTime, time % 600);
   gl.uniform3f(U.uTint, ...tint);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+  for (const [x0, y0, x1, y1] of Object.values(weights)) put('p-weight', (x0 + x1 + 1) / 2, (y0 + y1 + 1) / 2, x1 - x0 + 1.6, y1 - y0 + 1.6);
   front();
   // Gold in the air is coins, turning as they fly.
   for (let k = 0; k < s.fly; k++) {

@@ -7,7 +7,7 @@
 
 import {
   EMPTY, STONE, WOOD, OIL, WATER, ICE, POWDER, FIRE, STEAM, SMOKE, GOLD, VAULT, FUSE, SCRAP, IRON,
-  PIECES, eachPieceCell,
+  GAS, SALT, COPPER, GLASS, HEAVY, GATE, PLATE, KINDS, PIECES, eachPieceCell,
 } from './materials.js';
 
 export const W = 120;
@@ -19,8 +19,20 @@ const TIME_LIMIT = 60 * 30;
 const MAX_FLY = 2600;
 
 // Chance out of 256, each tick, that heat next to a material sets it off.
-const CATCH = new Uint8Array(16);
+const CATCH = new Uint8Array(KINDS);
 CATCH[OIL] = 70; CATCH[WOOD] = 16; CATCH[FUSE] = 40; CATCH[POWDER] = 255; CATCH[ICE] = 26;
+CATCH[GAS] = 150; CATCH[COPPER] = 120;
+const HOT = 100;                    // how long copper stays hot
+const DAMP = 40;                    // how long a cord stays wet once the water has gone
+
+const table = (...list) => { const t = new Uint8Array(KINDS); for (const m of list) t[m] = 1; return t; };
+/** Never moves or changes by itself. (Blocks are moved as a whole, see dropBlocks.) */
+const STILL = table(EMPTY, STONE, ICE, VAULT, IRON, GLASS, HEAVY, GATE, PLATE);
+const RIGID = table(STONE, WOOD, ICE, COPPER, HEAVY);
+/** Solids that go down through liquid. Wood and ice float. */
+const SINKER = table(STONE, COPPER, HEAVY);
+const LOOSE = table(POWDER, OIL, WATER, GAS, SALT);
+const NOBODY = 255;                 // `own` of the level's liquid once a piece has pushed it about
 
 // Blast directions, as whole numbers so every phone rounds them alike.
 const RAYS = 72;
@@ -41,10 +53,13 @@ function isqrt(n) {
 export function buildLevel(level) {
   const mat = new Uint8Array(W * H);
   const aux = new Uint8Array(W * H);
+  const own = new Uint8Array(W * H);
   const vaults = [];
-  const put = (m, x, y, a = 0) => {
+  const plates = [];
+  const blocks = [];
+  const put = (m, x, y, a = 0, o = 0) => {
     if (x < 0 || y < 0 || x >= W || y >= H) return;
-    mat[y * W + x] = m; aux[y * W + x] = a;
+    mat[y * W + x] = m; aux[y * W + x] = a; own[y * W + x] = o;
   };
   const b = {
     rect(m, x, y, w, h) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) put(m, x + i, y + j); },
@@ -70,8 +85,21 @@ export function buildLevel(level) {
       }
     },
   };
+  /** A loose block: falls when what is under it goes. `hang`: a cord above holds it up. */
+  b.block = (m, x, y, w, h, hang = false) => {
+    const id = 100 + blocks.length;
+    blocks.push({ id, hang });
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) put(m, x + i, y + j, 0, id);
+  };
+  /** A plate in the floor, and the gate that opens when something lies on it. */
+  b.plate = (x, y, w, gate) => {
+    const id = plates.length;
+    plates.push({ x, y, w, gate, on: false, t: 0 });
+    for (let j = 0; j < 2; j++) for (let i = 0; i < w; i++) put(PLATE, x + i, y + j, id);
+    for (let j = 0; j < gate[3]; j++) for (let i = 0; i < gate[2]; i++) put(GATE, gate[0] + i, gate[1] + j, id);
+  };
   level.draw(b);
-  return { mat, aux, vaults };
+  return { mat, aux, own, vaults, plates, blocks };
 }
 
 /**
@@ -116,9 +144,13 @@ export function pieceCells(mat, level, kind, cx, cy) {
  * the caller to pour with pourStep().
  */
 export function createSim(level, pieces = [], { live = false } = {}) {
-  const { mat, aux, vaults } = buildLevel(level);
+  const { mat, aux, own, vaults, plates, blocks } = buildLevel(level);
   const s = {
-    level, mat, aux, vaults,
+    level, mat, aux, own, vaults, plates, blocks,
+    soak: null,              // when each cord cell will be dry again
+    bodies: null,            // everything rigid that can fall, gathered when the run starts
+    slow: mat.includes(SALT) || plates.length > 0 || blocks.length > 0 || pieces.some((p) => p.kind === 'salt'),
+    busy: 0,                 // things on their way down this tick
     shade: new Uint8Array(W * H),
     stamp: new Uint8Array(W * H),
     seed: 0x2f6e2b1 ^ (level.id * 7919),
@@ -138,9 +170,9 @@ export function createSim(level, pieces = [], { live = false } = {}) {
     fvx: new Int32Array(MAX_FLY), fvy: new Int32Array(MAX_FLY),
     fm: new Uint8Array(MAX_FLY), fa: new Uint8Array(MAX_FLY), fs: new Uint8Array(MAX_FLY),
     q: new Int32Array(W * H),
-    // Setting up: whose cell is it (0 = the level's own, else piece number),
+    // Setting up: whose cell is it (0 = the level's own, 1 up = piece number,
+    // 100 up = a loose block, 255 = level liquid that a piece pushed about),
     // and the part of the board that may still be moving.
-    own: new Uint8Array(W * H),
     box: [W, H, -1, -1],
     pass: 0,
     solid: null,             // cells of a plank, slab or block still dropping
@@ -172,16 +204,19 @@ export function addPiece(s, p, id) {
   s.solid = PIECES[p.kind].r ? null : cells.slice().sort((a, b) => b - a);
   s.pass = 0;
   s.still = false;
+  if (p.kind === 'salt') s.slow = true;
   return true;
 }
 
 /** A copy to try a piece in, or to light, without touching the original. Not for one mid-run. */
 export function fork(s) {
-  return { ...s, vaults: s.vaults.map((v) => ({ ...v })), stamp: s.stamp.slice(), mat: s.mat.slice(), aux: s.aux.slice(), shade: s.shade.slice(), own: s.own.slice(), box: s.box.slice(), solid: s.solid && s.solid.slice(), events: [] };
+  return { ...s, vaults: s.vaults.map((v) => ({ ...v })), plates: s.plates.map((v) => ({ ...v })), stamp: s.stamp.slice(), mat: s.mat.slice(), aux: s.aux.slice(), shade: s.shade.slice(), own: s.own.slice(), box: s.box.slice(), solid: s.solid && s.solid.slice(), events: [] };
 }
 
 function pourSwap(s, a, b) {
   for (const g of [s.mat, s.aux, s.shade, s.own]) { const t = g[a]; g[a] = g[b]; g[b] = t; }
+  if (!s.own[a] && LOOSE[s.mat[a]]) s.own[a] = NOBODY;
+  if (!s.own[b] && LOOSE[s.mat[b]]) s.own[b] = NOBODY;
 }
 
 /** Moves a solid piece down one cell, all of it or none. Stone sinks, wood and ice float. */
@@ -192,7 +227,7 @@ function dropSolid(s) {
   for (const i of solid) {
     const d = i + W;
     if (d >= W * H) { s.solid = null; return false; }
-    if (own[d] === id || mat[d] === EMPTY || (m === STONE && (mat[d] === WATER || mat[d] === OIL))) continue;
+    if (own[d] === id || mat[d] === EMPTY || mat[d] === GAS || (SINKER[m] && (mat[d] === WATER || mat[d] === OIL))) continue;
     s.solid = null;
     return false;
   }
@@ -216,12 +251,17 @@ export function pourStep(s) {
   const [x0, y0, x1, y1] = s.box;
   const next = [W, H, -1, -1];
   const ltr = s.pass++ & 1;
-  for (let y = y1; y >= y0; y--) {
+  // Grain and liquid from the bottom up, then gas from the top down, so that
+  // nothing moves twice in one go.
+  for (let n = 0, all = y1 - y0 + 1; n < all * 2; n++) {
+    const up = n >= all;
+    const y = up ? y0 + n - all : y1 - n;
     for (let c = x0; c <= x1; c++) {
       const x = ltr ? c : x0 + x1 - c;
       const i = y * W + x;
       const m = mat[i];
-      if (!own[i] || (m !== POWDER && m !== OIL && m !== WATER)) continue;
+      if (!own[i] || !LOOSE[m] || (m === GAS) !== up) continue;
+      if (up && y === 0) { mat[i] = EMPTY; own[i] = 0; moved = true; continue; }   // gone with the wind
       const to = pourTo(mat, i, x, y, m, ltr ? 1 : -1);
       if (to !== i) { pourSwap(s, i, to); moved = true; }
       const tx = to % W;
@@ -229,8 +269,8 @@ export function pourStep(s) {
       // Both ends count: whatever was pushed aside is now where this came from.
       if (Math.min(x, tx) < next[0]) next[0] = Math.min(x, tx);
       if (Math.max(x, tx) > next[2]) next[2] = Math.max(x, tx);
-      if (y < next[1]) next[1] = y;
-      if (ty > next[3]) next[3] = ty;
+      if (Math.min(y, ty) < next[1]) next[1] = Math.min(y, ty);
+      if (Math.max(y, ty) > next[3]) next[3] = Math.max(y, ty);
     }
   }
   // While a solid is dropping it may push liquid about anywhere it has been.
@@ -239,21 +279,23 @@ export function pourStep(s) {
   return !s.still;
 }
 
-// What each loose material can move down through: SINKS[m * 16 + there].
-const SINKS = new Uint8Array(256);
-for (const m of [POWDER, OIL, WATER]) SINKS[m * 16 + EMPTY] = 1;
-SINKS[WATER * 16 + OIL] = SINKS[POWDER * 16 + OIL] = SINKS[POWDER * 16 + WATER] = 1;
+// What each loose material can move down through (gas: up through).
+const SINKS = new Uint8Array(KINDS * KINDS);
+for (const m of [POWDER, SALT, OIL, WATER]) SINKS[m * KINDS + EMPTY] = SINKS[m * KINDS + GAS] = 1;
+for (const m of [POWDER, SALT]) SINKS[m * KINDS + OIL] = SINKS[m * KINDS + WATER] = 1;
+SINKS[WATER * KINDS + OIL] = 1;
+for (const m of [EMPTY, OIL, WATER]) SINKS[GAS * KINDS + m] = 1;
 
 function pourTo(mat, i, x, y, m, side) {
-  if (y === H - 1) return i;
-  const d = i + W;
-  const sink = m * 16;
+  if (m !== GAS && y === H - 1) return i;
+  const d = m === GAS ? i - W : i + W;
+  const sink = m * KINDS;
   if (SINKS[sink + mat[d]]) return d;
   const free1 = x + side >= 0 && x + side < W && mat[i + side] === EMPTY;
   const free2 = x - side >= 0 && x - side < W && mat[i - side] === EMPTY;
   if (free1 && mat[d + side] === EMPTY) return d + side;
   if (free2 && mat[d - side] === EMPTY) return d - side;
-  if (m === POWDER || (m === OIL && !free1 && !free2)) return i;
+  if (m === POWDER || m === SALT || (m !== WATER && !free1 && !free2)) return i;
   // A liquid runs along the surface to the nearest place it can go down.
   let best = 0;
   for (let o = side, n = 0; n < 2; n++, o = -o) {
@@ -267,44 +309,6 @@ function pourTo(mat, i, x, y, m, side) {
 }
 
 export function settle(s) { while (pourStep(s)); return s; }
-
-/**
- * Where the player's pieces touch something that matters, for the view.
- * wet: false = fire can cross here. true = water is spoiling something here.
- */
-export function contacts(s) {
-  const { mat, own } = s;
-  const out = [];
-  const add = (x, y, wet, id) => {
-    if (!out.some((o) => o.wet === wet && Math.abs(o.x - x) < 16 && Math.abs(o.y - y) < 16)) out.push({ x, y, wet, id });
-  };
-  const burns = (m) => m === POWDER || m === OIL || m === WOOD || m === FUSE;
-  for (let i = 0; i < mat.length; i++) {
-    if (!own[i]) continue;
-    const m = mat[i];
-    const x = i % W;
-    const y = (i / W) | 0;
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        if (x + dx < 0 || x + dx >= W || y + dy < 0 || y + dy >= H) continue;
-        const j = i + dy * W + dx;
-        if (own[j] === own[i]) continue;
-        if (burns(m) && burns(mat[j])) add(x, y, false, own[i]);
-        else if ((m === POWDER && mat[j] === WATER) || (m === WATER && (mat[j] === POWDER || mat[j] === FUSE))) add(x, y, true, own[i]);
-      }
-    }
-  }
-  return out;
-}
-
-/** How far a powder pile's blast can reach: { x, y, r }, or null. */
-export function blastReach(s, id) {
-  let n = 0;
-  let sx = 0;
-  let sy = 0;
-  for (let i = 0; i < s.mat.length; i++) if (s.own[i] === id && s.mat[i] === POWDER) { n++; sx += i % W; sy += (i / W) | 0; }
-  return n ? { x: sx / n, y: sy / n, r: 5 + isqrt(n) } : null;
-}
 
 function rnd(s) {
   let r = s.seed;
@@ -320,16 +324,35 @@ function wet(s, i) {
     || (i >= W && mat[i - W] === WATER) || (i < W * (H - 1) && mat[i + W] === WATER);
 }
 
+/** Water leaves a cord damp for a moment, all the way through its two cells. */
+function soakCords(s, i, x) {
+  const { mat, soak } = s;
+  const till = s.tick + DAMP;
+  if (x > 1 && mat[i - 1] === FUSE) soak[i - 1] = soak[i - 2] = till;
+  if (x < W - 2 && mat[i + 1] === FUSE) soak[i + 1] = soak[i + 2] = till;
+  if (i >= 2 * W && mat[i - W] === FUSE) soak[i - W] = soak[i - 2 * W] = till;
+  if (i < W * (H - 2) && mat[i + W] === FUSE) soak[i + W] = soak[i + 2 * W] = till;
+}
+
+/** A plank lying on water, or with water on top, is wet right through. */
+function soaked(s, i) {
+  for (let k = 1; k <= 4 && i + k * W < W * H; k++) { const m = s.mat[i + k * W]; if (m === WATER) return true; if (m !== WOOD) break; }
+  for (let k = 1; k <= 4 && i - k * W >= 0; k++) { const m = s.mat[i - k * W]; if (m === WATER) return true; if (m !== WOOD) break; }
+  return false;
+}
+
 /** Set a cell burning. Returns true if it caught. */
 function ignite(s, i, delay = 7) {
   const m = s.mat[i];
   if (s.aux[i] && m !== VAULT) return false;       // already burning
   switch (m) {
     case OIL: s.aux[i] = 50 + (rnd(s) & 31); break;
-    case WOOD: s.aux[i] = 150 + (rnd(s) & 63); break;
-    // A cord is two cells thick, and water on top soaks both.
-    case FUSE: if (wet(s, i) || (i >= 2 * W && s.mat[i - 2 * W] === WATER)) return false; s.aux[i] = 26; break;
+    case WOOD: if (soaked(s, i)) return false; s.aux[i] = 150 + (rnd(s) & 63); break;
+    // A cord is two cells thick, and water on one side soaks both.
+    case FUSE: if (wet(s, i) || s.soak[i] > s.tick) return false; s.aux[i] = 26; break;
     case POWDER: if (wet(s, i)) return false; s.aux[i] = delay; break;
+    case GAS: s.mat[i] = FIRE; s.aux[i] = 13 + (rnd(s) & 7); break;
+    case COPPER: s.aux[i] = HOT; return true;
     default: return false;
   }
   s.events.push({ t: 'catch', m, i });
@@ -387,7 +410,7 @@ function swap(s, a, b) {
   stamp[a] = stamp[b] = s.tick & 255;
 }
 
-const gasAt = (m) => m === EMPTY || m === FIRE || m === STEAM || m === SMOKE;
+const gasAt = (m) => m === EMPTY || m === FIRE || m === STEAM || m === SMOKE || m === GAS;
 
 function throwCell(s, i, vx, vy) {
   if (s.fly >= MAX_FLY) return false;
@@ -452,7 +475,10 @@ function explode(s, i0) {
         case FIRE: e -= 1; break;
         case OIL: ignite(s, i); if (e > 4) throwCell(s, i, vx, vy); e -= 1; break;
         case WATER: if (e > 4) throwCell(s, i, vx, vy); e -= 2; break;
-        case GOLD: case SCRAP: throwCell(s, i, vx, vy); e -= 1; break;
+        case GOLD: case SCRAP: case SALT: throwCell(s, i, vx, vy); e -= 1; break;
+        case GAS: ignite(s, i); e -= 1; break;
+        case COPPER: ignite(s, i); e = 0; break;
+        case GLASS: smash(s, i); e -= 2; break;
         case POWDER: if (!ignite(s, i, 5) && !aux[i]) throwCell(s, i, vx, vy); e -= 1; break;
         case FUSE: ignite(s, i); e -= 1; break;
         case WOOD: if (e > 6) { mat[i] = FIRE; aux[i] = 10 + (rnd(s) & 15); e -= 4; } else { ignite(s, i); e = 0; } break;
@@ -467,6 +493,96 @@ function explode(s, i0) {
       }
     }
   }
+}
+
+/** Glass goes all at once: every pane joined to this one. */
+function smash(s, i0) {
+  const { mat, q } = s;
+  // A blast uses s.q only while gathering powder, so it is free here.
+  let n = 0;
+  q[n++] = i0; mat[i0] = EMPTY;
+  let sx = 0;
+  let sy = 0;
+  for (let h = 0; h < n; h++) {
+    const i = q[h];
+    const x = i % W;
+    sx += x; sy += (i / W) | 0;
+    for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) {
+      if (j >= 0 && j < W * H && mat[j] === GLASS) { mat[j] = EMPTY; q[n++] = j; }
+    }
+  }
+  s.events.push({ t: 'smash', x: (sx / n) | 0, y: (sy / n) | 0, n, cells: Array.from(q.subarray(0, Math.min(n, 400))) });
+}
+
+/** Gathers planks, slabs, bars and blocks, each as one thing that can fall. */
+function findBodies(s) {
+  const by = new Map();
+  for (let i = W * H - 1; i >= 0; i--) {
+    if (!s.own[i] || !RIGID[s.mat[i]]) continue;
+    if (!by.has(s.own[i])) by.set(s.own[i], { id: s.own[i], mat: s.mat[i], hang: false, cells: [], v: 0, fell: 0 });
+    by.get(s.own[i]).cells.push(i);
+  }
+  for (const b of s.blocks) if (by.has(b.id)) by.get(b.id).hang = b.hang;
+  s.bodies = [...by.values()];
+}
+
+/** Lets anything rigid fall when nothing holds it any more. */
+function dropBlocks(s) {
+  const { mat, aux, shade, own } = s;
+  for (const b of s.bodies) {
+    if (!b.cells.length) continue;
+    // Burnt, melted or chipped cells are no longer part of it.
+    b.cells = b.cells.filter((i) => mat[i] === b.mat && own[i] === b.id);
+    b.v = Math.min(3 * 8, b.v + 1);
+    for (let n = 1 + (b.v >> 3); n > 0; n--) {
+      let held = b.hang && b.cells.some((i) => i >= W && mat[i - W] === FUSE);
+      let glass = -1;
+      for (const i of b.cells) {
+        const d = i + W;
+        if (held || d >= W * H) { held = true; break; }
+        const m = mat[d];
+        if ((own[d] === b.id && m === b.mat) || gasAt(m) || (SINKER[b.mat] && (m === WATER || m === OIL))) continue;
+        if (m === GLASS && b.fell > 3 && SINKER[b.mat]) { glass = d; continue; }
+        held = true; break;
+      }
+      if (held) {
+        if (b.fell > 3) s.events.push({ t: 'thud', x: b.cells[0] % W, y: (b.cells[0] / W) | 0, n: b.cells.length });
+        b.v = 0; b.fell = 0;
+        break;
+      }
+      if (glass >= 0) smash(s, glass);
+      for (let k = 0; k < b.cells.length; k++) {
+        const i = b.cells[k];
+        const d = i + W;
+        for (const g of [mat, aux, shade, own]) { const t = g[i]; g[i] = g[d]; g[d] = t; }
+        b.cells[k] = d;
+      }
+      b.fell++; s.busy++;
+    }
+  }
+}
+
+/** Plates feel anything lying on them for a moment; then their gate slides away. */
+function pressPlates(s) {
+  const { mat, aux } = s;
+  s.plates.forEach((p, id) => {
+    const [gx, gy, gw, gh] = p.gate;
+    if (!p.on) {
+      let load = 0;
+      for (let x = p.x; x < p.x + p.w; x++) { const m = mat[(p.y - 1) * W + x]; if (!gasAt(m) && m !== FUSE) load++; }
+      p.t = load * 2 >= p.w ? p.t + 1 : 0;
+      if (p.t > 8) { p.on = true; p.t = 0; s.events.push({ t: 'press', x: p.x + (p.w >> 1), y: p.y, id }); }
+      return;
+    }
+    const long = Math.max(gw, gh);
+    if (p.t >= long) return;
+    s.busy++;
+    for (let k = 0; k < Math.min(gw, gh); k++) {
+      const i = gw > gh ? (gy + k) * W + gx + gw - 1 - p.t : (gy + gh - 1 - p.t) * W + gx + k;
+      if (mat[i] === GATE) { mat[i] = EMPTY; aux[i] = 0; }
+    }
+    p.t++;
+  });
 }
 
 function burst(s, v, id) {
@@ -537,7 +653,7 @@ function fall(s, i, x, y) {
   const { mat } = s;
   const d = i + W;
   const below = mat[d];
-  if (gasAt(below)) { swap(s, i, d); return; }
+  if (gasAt(below)) { swap(s, i, d); s.busy++; return; }
   if ((below === WATER || below === OIL) && (rnd(s) & 1)) { swap(s, i, d); return; }
   const o = rnd(s) & 1 ? 1 : -1;
   for (let q = 0; q < 2; q++) {
@@ -553,7 +669,7 @@ function flow(s, i, x, y, m) {
   if (y < H - 1) {
     const d = i + W;
     const below = mat[d];
-    if (gasAt(below) || (m === WATER && below === OIL)) { swap(s, i, d); return; }
+    if (gasAt(below) || (m === WATER && below === OIL)) { swap(s, i, d); s.busy++; return; }
     const o = rnd(s) & 1 ? 1 : -1;
     for (let q = 0; q < 2; q++) {
       const nx = x + (q ? -o : o);
@@ -575,12 +691,41 @@ function flow(s, i, x, y, m) {
   if (to !== i) swap(s, i, to);
 }
 
+/** Gas: water upside down. It bubbles up through liquid and spreads under a ceiling. */
+function drift(s, i, x, y) {
+  if (y === 0) { s.mat[i] = EMPTY; return; }
+  const { mat } = s;
+  const free = (m) => m === EMPTY || m === SMOKE || m === STEAM;
+  const u = i - W;
+  if (free(mat[u]) || mat[u] === WATER || mat[u] === OIL) { swap(s, i, u); return; }
+  const o = rnd(s) & 1 ? 1 : -1;
+  for (let q = 0; q < 2; q++) {
+    const d = q ? -o : o;
+    if (x + d >= 0 && x + d < W && free(mat[u + d]) && free(mat[i + d])) { swap(s, i, u + d); return; }
+  }
+  let to = i;
+  for (let k = 1; k <= 5; k++) {
+    if (x + o * k < 0 || x + o * k >= W || !free(mat[i + o * k])) break;
+    to = i + o * k;
+    if (free(mat[to - W])) break;
+  }
+  if (to !== i) swap(s, i, to);
+}
+
+/** Firesalt next to water or steam. */
+function damp(s, i, x) {
+  const { mat } = s;
+  const w = (m) => m === WATER || m === STEAM;
+  return (x > 0 && w(mat[i - 1])) || (x < W - 1 && w(mat[i + 1])) || (i >= W && w(mat[i - W])) || (i < W * (H - 1) && w(mat[i + W]));
+}
+
 function rise(s, i, x, y) {
   if (y === 0) { s.mat[i] = EMPTY; s.aux[i] = 0; return; }
   const { mat } = s;
   const o = (rnd(s) % 3) - 1;
   const nx = x + o;
   const free = (m) => m === EMPTY || m === SMOKE;
+  if (mat[i] === STEAM && mat[i - W] === WATER) { swap(s, i, i - W); return; }      // a bubble
   if (nx >= 0 && nx < W && free(mat[i - W + o])) { swap(s, i, i - W + o); return; }
   if (free(mat[i - W])) { swap(s, i, i - W); return; }
   if (nx >= 0 && nx < W && o && free(mat[i + o])) swap(s, i, i + o);
@@ -592,6 +737,8 @@ export function step(s) {
   s.tick++;
   const now = s.tick & 255;
   s.heat = 0;
+  s.busy = 0;
+  if (!s.bodies) { findBodies(s); s.soak = new Int32Array(W * H); }
 
   // The match: a steady little flame for a second and a half.
   const mt = s.level.match;
@@ -601,7 +748,7 @@ export function step(s) {
     for (let y = mt[1] - 1; y <= mt[1] + 1; y++) {
       for (let x = mt[0] - 1; x <= mt[0] + 1; x++) {
         const i = y * W + x;
-        if (mat[i] === EMPTY || mat[i] === SMOKE) { mat[i] = FIRE; aux[i] = 4 + (rnd(s) & 3); }
+        if (mat[i] === EMPTY || mat[i] === SMOKE) { mat[i] = FIRE; aux[i] = 4 + (rnd(s) & 3); } else warm(s, i);
       }
     }
   }
@@ -615,7 +762,7 @@ export function step(s) {
       const x = ltr ? c : W - 1 - c;
       const i = y * W + x;
       const m = mat[i];
-      if (m === EMPTY || m === STONE || m === ICE || m === VAULT || m === IRON) continue;
+      if (STILL[m]) continue;
       if (stamp[i] === now) continue;
 
       if (m === FIRE) {
@@ -636,6 +783,34 @@ export function step(s) {
         if (aux[i] <= 1) { mat[i] = EMPTY; aux[i] = 0; continue; }
         aux[i]--;
         if (m === STEAM || (rnd(s) & 1)) rise(s, i, x, y);
+        continue;
+      }
+
+      if (m === GAS) { drift(s, i, x, y); continue; }
+      if (m === COPPER) {
+        if (!aux[i]) continue;
+        s.heat++; s.lastHot = i;
+        // Heat runs on only from the newly hot end, or a bar would never cool.
+        const fresh = aux[i]-- > HOT / 2;
+        for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) {
+          if (j < 0 || j >= W * H) continue;
+          if (mat[j] === WATER) boil(s, j, 14); else if (mat[j] !== COPPER || fresh) warm(s, j);
+        }
+        continue;
+      }
+      if (m === SALT) {
+        if (!aux[i]) {
+          if (damp(s, i, x)) { aux[i] = 60 + (rnd(s) & 31); if ((rnd(s) & 3) === 0) s.events.push({ t: 'fizz', i }); }
+        } else {
+          s.heat++; s.lastHot = i;
+          for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) {
+            if (j < 0 || j >= W * H) continue;
+            if (mat[j] === WATER) boil(s, j, 10); else if (mat[j] === SALT) { if (!aux[j] && (rnd(s) & 255) < 40) aux[j] = 60 + (rnd(s) & 31); } else warm(s, j);
+          }
+          if (y > 0 && mat[i - W] === EMPTY && (rnd(s) & 255) < 110) { mat[i - W] = FIRE; aux[i - W] = 6 + (rnd(s) & 7); stamp[i - W] = now; }
+          if (--aux[i] === 0) { mat[i] = (rnd(s) & 1) ? SMOKE : EMPTY; aux[i] = mat[i] === SMOKE ? 40 : 0; continue; }
+        }
+        fall(s, i, x, y);
         continue;
       }
 
@@ -665,11 +840,14 @@ export function step(s) {
         }
       }
       if (m === POWDER || m === GOLD || m === SCRAP) fall(s, i, x, y);
-      else if (m === OIL || m === WATER) flow(s, i, x, y, m);
+      else if (m === OIL) flow(s, i, x, y, m);
+      else if (m === WATER) { soakCords(s, i, x); flow(s, i, x, y, m); }
     }
   }
 
   moveFlying(s);
+  if (s.bodies.length) dropBlocks(s);
+  if (s.plates.length) pressPlates(s);
 
   let shut = 0;
   s.vaults.forEach((v, id) => {
@@ -682,8 +860,9 @@ export function step(s) {
       s.state = 'won'; s.wonAt = s.tick;
       s.events.push({ t: 'won' });
     } else {
-      s.quiet = s.heat || s.tick < MATCH_UNTIL ? 0 : s.quiet + 1;
-      if (s.quiet > 20 || s.tick > TIME_LIMIT) {
+      // Water still on its way to firesalt or a plate is not the end yet.
+      s.quiet = s.heat || s.tick < MATCH_UNTIL || (s.slow && s.busy > 1) ? 0 : s.quiet + 1;
+      if (s.quiet > (s.slow ? 50 : 20) || s.tick > TIME_LIMIT) {
         s.state = 'lost';
         s.events.push({ t: 'lost' });
       }

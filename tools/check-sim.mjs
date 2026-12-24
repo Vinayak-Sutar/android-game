@@ -3,7 +3,7 @@
 
 import { createSim, step, hash, fork, addPiece, settle, pourStep, SNAP, W, H } from '../src/sim.js';
 import { LEVELS } from '../src/levels.js';
-import { EMPTY, STONE, WOOD, OIL, WATER, ICE, POWDER, FUSE } from '../src/materials.js';
+import { EMPTY, STONE, WOOD, OIL, WATER, ICE, POWDER, FUSE, GAS, SALT, COPPER, GLASS, HEAVY, GATE, IRON } from '../src/materials.js';
 
 let bad = 0;
 const ok = (name, pass, note = '') => { if (!pass) bad++; console.log(`${pass ? 'ok  ' : 'FAIL'} ${name}${note ? '  ' + note : ''}`); };
@@ -32,22 +32,22 @@ const run = (s, n) => { for (let k = 0; k < n; k++) { step(s); s.events.length =
       const p = { kind: l.tray[rnd(l.tray.length)], x: rnd(W / SNAP) * SNAP, y: rnd(H / SNAP) * SNAP };
       const s = fork(base);
       if (!addPiece(s, p, 1)) continue;
-      const before = s.own.filter(Boolean).length;
+      const before = s.mat.filter(Boolean).length;
       const t = performance.now();
       settle(s);
       slow = Math.max(slow, performance.now() - t);
       if (s.pass > 900) restless++;
-      if (s.own.filter(Boolean).length !== before) lost++;
+      if (s.mat.filter(Boolean).length !== before && p.kind !== 'gas') lost++;
       // Dropped live, one moment at a time, it must end up exactly the same.
       const live = createSim(l, [p], { live: true });
       while (pourStep(live));
       if (hash(live) !== hash(createSim(l, [p])) || hash(live) !== hash(s)) shifted++;
     }
   }
-  ok('the preview is what you get', !shifted && !lost, `${shifted} differ, ${lost} lose cells`);
+  ok('what you see settle is what gets lit', !shifted && !lost, `${shifted} differ, ${lost} lose cells`);
   ok('everything comes to rest', !restless, `${restless} still moving`);
   // Spread over frames in the game, so this is how long it takes to show, not a stutter.
-  ok('the preview is quick', slow < 150, `slowest ${slow.toFixed(1)} ms`);
+  ok('settling is quick', slow < 150, `slowest ${slow.toFixed(1)} ms`);
   // And lighting it must not make dry powder shift.
   const l = LEVELS[0];
   const s = createSim(l, [{ kind: 'powder', x: 57, y: 60 }]);
@@ -76,6 +76,51 @@ const run = (s, n) => { for (let k = 0; k < n; k++) { step(s); s.events.length =
   const s = run(lab((b) => { b.fuse([60, 7], [60, 60]); b.rect(WOOD, 50, 60, 24, 4); b.rect(ICE, 50, 50, 8, 10); b.rect(STONE, 74, 60, 10, 4); }), 900);
   ok('ice melts, wood burns, stone stays', count(s, ICE) < 40 && count(s, WOOD) < 20 && count(s, STONE) === 40, `ice ${count(s, ICE)} wood ${count(s, WOOD)} stone ${count(s, STONE)}`);
   ok('cord burns away', count(s, FUSE) === 0);
+}
+{ // Gas is water upside down.
+  const room = (b) => { b.rect(STONE, 20, 60, 70, 4); b.rect(STONE, 20, 64, 4, 20); b.rect(STONE, 86, 64, 4, 20); };
+  const s = createSim({ id: 99, match: [60, 5], draw(b) { b.vault(100, 2, 14, 14); room(b); } }, [{ kind: 'gas', x: 54, y: 120 }]);
+  const ys = []; s.mat.forEach((m, i) => { if (m === GAS) ys.push((i / W) | 0); });
+  ok('gas pools under a ceiling', ys.length > 140 && Math.max(...ys) < 70, `${ys.length} cells, down to ${Math.max(...ys)}`);
+  const open = createSim({ id: 99, match: [60, 5], draw(b) { b.vault(100, 2, 14, 14); } }, [{ kind: 'gas', x: 54, y: 120 }]);
+  ok('gas in the open is gone', count(open, GAS) === 0);
+  const flash = run(lab((b) => { room(b); b.rect(GAS, 24, 64, 62, 3); b.fuse([60, 7], [92, 7], [92, 100], [80, 100], [80, 66]); b.fuse([28, 66], [28, 110]); }), 900);
+  ok('fire runs along gas', count(flash, GAS) === 0 && count(flash, FUSE) === 0);
+}
+{ // Firesalt: fire does nothing, water sets it off, and steam counts as water.
+  const cup = (m) => lab((b) => { b.rect(STONE, 40, 60, 40, 30); b.rect(EMPTY, 50, 60, 20, 20); b.rect(SALT, 50, 72, 20, 8); if (m) b.rect(m, 50, 62, 20, 6); b.fuse([60, 7], [60, 71]); });
+  ok('fire does not light firesalt', count(run(cup(0), 600), SALT) === 160);
+  const wetted = lab((b) => { b.rect(STONE, 40, 90, 40, 30); b.rect(EMPTY, 50, 90, 20, 20); b.rect(SALT, 50, 102, 20, 8); b.rect(WATER, 60, 62, 10, 6); b.fuse([49, 88], [30, 88], [30, 120]); b.fuse([50, 90], [49, 88]); });
+  run(wetted, 700);
+  ok('water lights firesalt', count(wetted, SALT) < 20 && count(wetted, FUSE) < 10, `salt ${count(wetted, SALT)} cord ${count(wetted, FUSE)}`);
+}
+{ // Water against one side of a cord soaks both of its cells.
+  const s = lab((b) => { b.rect(STONE, 50, 80, 20, 40); b.rect(EMPTY, 53, 80, 14, 38); b.rect(WATER, 53, 90, 14, 28); b.fuse([60, 7], [48, 7], [48, 78], [52, 78], [52, 116]); });
+  run(s, 900);
+  ok('a soaked cord will not burn', count(s, FUSE) > 40, `${count(s, FUSE)} cells left`);
+}
+{ // Copper carries heat through water and then cools down.
+  const s = lab((b) => { b.rect(STONE, 20, 80, 80, 30); b.rect(EMPTY, 40, 80, 40, 20); b.rect(WATER, 40, 80, 40, 20); b.rect(COPPER, 34, 78, 52, 3); b.fuse([60, 7], [30, 7], [30, 78], [34, 78]); b.fuse([86, 78], [96, 78], [96, 60]); });
+  run(s, 1200);
+  ok('copper carries heat over water', count(s, FUSE) === 0 && s.state === 'lost');
+}
+{ // A weight falls when its cord burns, and smashes glass.
+  const s = lab((b) => { b.fuse([60, 7], [60, 40]); b.block(HEAVY, 54, 41, 14, 10, true); b.rect(GLASS, 40, 120, 40, 3); b.rect(STONE, 30, 150, 60, 5); });
+  const top = () => (s.mat.indexOf(HEAVY) / W) | 0;
+  run(s, 60);
+  const before = top();
+  run(s, 500);
+  ok('weights hang, fall and smash glass', before === 41 && top() === 140 && count(s, GLASS) === 0, `${before} to ${top()}, glass ${count(s, GLASS)}`);
+}
+{ // A plate opens its gate, and only when something lies on it.
+  const yard = (kind) => run(createSim({ id: 99, match: [60, 5], draw(b) { b.vault(100, 2, 14, 14); b.rect(STONE, 0, 150, 120, 10); b.plate(30, 150, 20, [80, 120, 4, 30]); } }, kind ? [{ kind, x: 39, y: 120 }] : []), 129);
+  ok('plates work the gate', count(yard(), GATE) === 120 && count(yard('stone'), GATE) === 0);
+}
+{ // Stone raises the liquid it sinks in.
+  const l = { id: 99, match: [60, 5], draw(b) { b.vault(100, 2, 14, 14); b.rect(IRON, 40, 100, 3, 60); b.rect(IRON, 74, 100, 3, 60); b.rect(IRON, 40, 157, 37, 3); b.rect(OIL, 43, 130, 31, 27); } };
+  const top = (s) => (s.mat.indexOf(OIL) / W) | 0;
+  const stones = [120, 111, 102].map((y) => ({ kind: 'stone', x: 57, y }));
+  ok('stone raises the oil', top(createSim(l, stones)) <= 120 && count(createSim(l, stones), OIL) === 31 * 27, `${top(createSim(l))} to ${top(createSim(l, stones))}`);
 }
 { // Speed, on the busiest level.
   const l = LEVELS[9];

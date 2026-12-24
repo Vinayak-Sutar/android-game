@@ -1,13 +1,13 @@
-// Every picture the game loads, made from art/ by tools/make-art.py.
+// Every picture the game loads, made by tools/make-art.py and make-extra-art.py.
 // update.js also reads this list, so a force refresh renews the pictures too.
 
 export const SPRITES = [
   'vault', 'vault-hurt', 'vault-open', 'vault-door', 'coin1', 'coin2', 'coin3',
   'flick-idle', 'flick-lit', 'flick-win', 'flick-lost',
-  'p-powder', 'p-oil', 'p-water', 'p-ice', 'p-wood', 'p-stone',
+  'p-powder', 'p-oil', 'p-water', 'p-ice', 'p-wood', 'p-stone', 'p-gas', 'p-salt', 'p-copper', 'p-weight',
 ];
 export const TEXTURES = ['rock', 'mats'];
-export const PAGES = ['logo', 'star', 'bar', 'gem', 'bg-bank', 'bg-ice', 'bg-gold'];
+export const PAGES = ['logo', 'star', 'bar', 'gem', 'bg-bank', 'bg-ice', 'bg-lab', 'bg-gold'];
 
 export const urlOf = (name) => new URL(`../assets/${name}.webp`, import.meta.url).href;
 export const ALL = [...SPRITES, ...TEXTURES, ...PAGES].map(urlOf);

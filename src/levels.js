@@ -3,18 +3,32 @@
 // tools/check-levels.mjs plays every one of them.
 //
 //   match   where the flame appears
-//   tray    the pieces the player gets
+//   tip     what Flick says: a riddle, never the answer
+//   hint    the first, free hint. After that, hints show pieces of `solution`
+//   tray    the pieces the player gets, some of them no use at all
 //   par     pieces used for three stars
-//   solution  one setup that wins (positions are multiples of 3)
-//   nogo    [x, y, w, h] areas where nothing may be placed
+//   solution  one setup that wins (positions are multiples of 3), in order
 
-import { EMPTY, STONE, WOOD, OIL, WATER, ICE, POWDER, FUSE, IRON } from './materials.js';
+import {
+  EMPTY, STONE, WOOD, OIL, WATER, ICE, POWDER, FUSE, IRON, SALT, COPPER, GLASS, HEAVY,
+} from './materials.js';
+
+/** How most levels end: a cord at (x, y - 2) up and over into a small charge
+ *  against a vault standing on the floor y. dir -1 builds it to the left. */
+function end(b, x, y, dir = 1, hp = 110) {
+  const at = (dx, w) => (dir > 0 ? x + dx : x + 2 - dx - w);
+  const X = (dx) => x + dx * dir;
+  b.fuse([x, y - 2], [x, y - 16], [X(9), y - 16], [X(9), y - 12]);
+  b.rect(STONE, at(4, 3), y - 13, 3, 13);
+  b.rect(POWDER, at(7, 8), y - 11, 8, 11);
+  b.vault(at(15, 24), y - 22, 24, 22, hp);
+}
 
 export const LEVELS = [
   {
-    id: 1,
     name: 'Mind the gap',
-    tip: 'Drag the powder into the gap. Then tap me!',
+    tip: 'Something is missing in the middle. Drag it in, then tap me!',
+    hint: 'The cord has to be joined up. Fill the gap with powder.',
     match: [12, 114],
     tray: ['powder'],
     par: 1,
@@ -30,9 +44,9 @@ export const LEVELS = [
     },
   },
   {
-    id: 2,
     name: 'Downhill',
-    tip: 'Oil runs downhill and spreads out flat.',
+    tip: "I can't get down there. What can?",
+    hint: 'Oil runs to the lowest place it can find. Pour it at the top of the slope.',
     match: [6, 86],
     tray: ['oil'],
     par: 1,
@@ -52,9 +66,66 @@ export const LEVELS = [
     },
   },
   {
-    id: 3,
+    name: 'Slow bridge',
+    tip: 'Two gaps, two pieces. Which goes where?',
+    hint: 'One gap has no floor, so only something stiff will stay there.',
+    match: [6, 96],
+    tray: ['wood', 'oil'],
+    par: 2,
+    solution: [['wood', 33, 99], ['oil', 72, 90]],
+    draw(b) {
+      b.rect(STONE, 0, 102, 24, 78);
+      b.rect(STONE, 42, 102, 78, 78);
+      b.rect(STONE, 24, 168, 18, 12);
+      b.fuse([6, 98], [6, 100], [23, 100]);
+      b.fuse([42, 100], [56, 100], [56, 105]);
+      b.rect(EMPTY, 55, 102, 30, 5);
+      b.fuse([83, 105], [83, 86], [89, 86], [89, 90]);
+      b.rect(STONE, 85, 89, 3, 13);
+      b.rect(POWDER, 88, 91, 6, 11);
+      b.vault(94, 80, 24, 22, 110);
+    },
+  },
+  {
+    name: 'Leap',
+    tip: 'Nothing burns in mid-air. So how do I get over?',
+    hint: 'A blast reaches further than a flame. Set one off close to the edge.',
+    match: [8, 106],
+    tray: ['oil', 'stone', 'powder'],
+    par: 1,
+    solution: [['powder', 39, 90]],
+    draw(b) {
+      b.rect(STONE, 0, 110, 49, 70); b.rect(STONE, 56, 110, 64, 70); b.rect(STONE, 49, 172, 7, 8);
+      b.fuse([8, 106], [8, 108], [22, 108], [22, 116], [44, 116], [44, 108]);
+      b.fuse([51, 103], [58, 103], [58, 108], [80, 108]); end(b, 80, 110);
+    },
+  },
+  {
+    name: 'Floodgate',
+    tip: 'All that oil upstairs, and only a wooden floor under it.',
+    hint: "Make a way for me to reach the wood in the tank's floor.",
+    match: [8, 74],
+    tray: ['wood', 'oil'],
+    par: 1,
+    solution: [['wood', 57, 72]],
+    draw(b) {
+      b.rect(STONE, 0, 154, 120, 26);
+      b.rect(STONE, 0, 80, 48, 6);
+      b.fuse([8, 76], [8, 78], [48, 78]);
+      b.rect(IRON, 52, 34, 3, 32);
+      b.rect(IRON, 93, 34, 3, 32);
+      b.rect(IRON, 52, 63, 44, 3);
+      b.rect(WOOD, 64, 63, 14, 3);
+      b.rect(OIL, 55, 50, 38, 13);
+      b.rect(STONE, 64, 130, 3, 24);
+      b.rect(POWDER, 67, 142, 14, 12);
+      b.vault(81, 128, 28, 26, 90);
+    },
+  },
+  {
     name: 'Keep it dry',
-    tip: 'Wet powder will not fire. Put a lid on it.',
+    tip: 'That tank is about to leak. Wet powder never fires.',
+    hint: 'The powder by the vault needs a roof. The gap on the left needs filling.',
     match: [6, 122],
     tray: ['stone', 'powder'],
     par: 2,
@@ -79,9 +150,9 @@ export const LEVELS = [
     },
   },
   {
-    id: 4,
     name: 'Ice wall',
-    tip: 'Heat melts ice. Oil still burns on top of water.',
+    tip: "A wall of ice. Good thing I'm the hot one.",
+    hint: 'Burning oil melts ice, and goes on burning on top of the water.',
     match: [8, 122],
     tray: ['oil', 'oil'],
     par: 2,
@@ -91,7 +162,7 @@ export const LEVELS = [
       b.rect(EMPTY, 30, 128, 52, 6);
       b.fuse([8, 124], [8, 126], [31, 126], [31, 132]);
       b.rect(ICE, 52, 100, 7, 34);
-      b.rect(STONE, 46, 60, 19, 40);
+      b.rect(STONE, 46, 0, 19, 100);
       b.fuse([80, 131], [80, 112], [87, 112], [87, 116]);
       b.rect(STONE, 83, 115, 3, 13);
       b.rect(POWDER, 86, 117, 8, 11);
@@ -99,54 +170,11 @@ export const LEVELS = [
     },
   },
   {
-    id: 5,
-    name: 'Slow bridge',
-    tip: 'A plank bridges the drop, and burns slowly.',
-    match: [6, 96],
-    tray: ['wood', 'oil'],
-    par: 2,
-    solution: [['wood', 33, 99], ['oil', 72, 90]],
-    draw(b) {
-      b.rect(STONE, 0, 102, 24, 78);
-      b.rect(STONE, 42, 102, 78, 78);
-      b.rect(STONE, 24, 168, 18, 12);
-      b.fuse([6, 98], [6, 100], [23, 100]);
-      b.fuse([42, 100], [56, 100], [56, 105]);
-      b.rect(EMPTY, 55, 102, 30, 5);
-      b.fuse([83, 105], [83, 86], [89, 86], [89, 90]);
-      b.rect(STONE, 85, 89, 3, 13);
-      b.rect(POWDER, 88, 91, 6, 11);
-      b.vault(94, 80, 24, 22, 110);
-    },
-  },
-  {
-    id: 6,
-    name: 'Floodgate',
-    tip: 'Burn the wooden gate and see what falls out.',
-    match: [8, 74],
-    tray: ['wood', 'oil'],
-    par: 1,
-    solution: [['wood', 57, 72]],
-    draw(b) {
-      b.rect(STONE, 0, 154, 120, 26);
-      b.rect(STONE, 0, 80, 48, 6);
-      b.fuse([8, 76], [8, 78], [48, 78]);
-      b.rect(IRON, 52, 34, 3, 32);
-      b.rect(IRON, 93, 34, 3, 32);
-      b.rect(IRON, 52, 63, 44, 3);
-      b.rect(WOOD, 64, 63, 14, 3);
-      b.rect(OIL, 55, 50, 38, 13);
-      b.rect(STONE, 64, 130, 3, 24);
-      b.rect(POWDER, 67, 142, 14, 12);
-      b.vault(81, 128, 28, 26, 90);
-    },
-  },
-  {
-    id: 7,
     name: 'Rise up',
-    tip: 'Oil floats on water.',
+    tip: 'The cords end too high for a puddle.',
+    hint: 'Oil floats. Put something under it.',
     match: [8, 104],
-    tray: ['water', 'oil'],
+    tray: ['oil', 'powder', 'water'],
     par: 2,
     solution: [['water', 48, 99], ['oil', 48, 90]],
     draw(b) {
@@ -161,9 +189,153 @@ export const LEVELS = [
     },
   },
   {
-    id: 8,
+    name: 'Thirsty crow',
+    tip: "Plenty of oil down there. It's just too low.",
+    hint: 'A thirsty crow once dropped pebbles in a jug. Whatever sinks lifts the oil.',
+    match: [8, 96],
+    tray: ['ice', 'stone', 'stone', 'water'],
+    par: 3,
+    solution: [['stone', 60, 60], ['stone', 60, 75], ['water', 60, 60]],
+    draw(b) {
+      b.rect(STONE, 0, 100, 40, 80); b.rect(STONE, 80, 100, 40, 80); b.rect(STONE, 40, 150, 40, 30); b.rect(OIL, 40, 118, 40, 32);
+      b.fuse([8, 96], [8, 98], [40, 98], [40, 108]); b.fuse([78, 108], [78, 98], [80, 98]); end(b, 80, 100);
+    },
+  },
+  {
+    name: 'Wet plank',
+    tip: 'A bridge is a bridge. Or is it?',
+    hint: "Wet wood won't burn. Metal doesn't have to burn.",
+    match: [8, 96],
+    tray: ['wood', 'copper'],
+    par: 1,
+    solution: [['copper', 57, 81]],
+    draw(b) {
+      b.rect(STONE, 0, 100, 120, 80); b.rect(WATER, 51, 100, 15, 16); b.fuse([8, 96], [8, 100], [46, 100]); b.fuse([69, 100], [80, 100], [80, 98]); end(b, 80, 100);
+    },
+  },
+  {
+    name: 'Deep water',
+    tip: 'See the metal feet at the bottom of the pit?',
+    hint: 'Heat runs along copper, even under water. Join the two feet.',
+    match: [8, 86],
+    tray: ['wood', 'oil', 'copper'],
+    par: 1,
+    solution: [['copper', 57, 75]],
+    draw(b) {
+      b.rect(STONE, 0, 90, 120, 90); b.rect(EMPTY, 36, 90, 40, 60); b.rect(WATER, 36, 102, 40, 48);
+      // Copper down inside both walls, ending in a foot on the floor of the pit.
+      b.rect(COPPER, 30, 90, 3, 60); b.rect(COPPER, 30, 146, 15, 4);
+      b.rect(COPPER, 80, 89, 3, 61); b.rect(COPPER, 67, 146, 16, 4);
+      b.fuse([8, 86], [8, 88], [32, 88]); end(b, 80, 90);
+    },
+  },
+  {
+    name: 'Wait for it',
+    tip: 'The cord by the leak is soaking wet. Not for ever, though.',
+    hint: 'The tank runs dry in the end. Take the slow way and arrive late.',
+    match: [8, 86],
+    tray: ['oil', 'wood'],
+    par: 1,
+    solution: [['wood', 48, 75]],
+    draw(b) {
+      b.rect(STONE, 0, 90, 88, 14); b.rect(STONE, 0, 150, 88, 30); b.rect(STONE, 88, 176, 32, 4); b.rect(STONE, 92, 61, 28, 89);
+      b.rect(IRON, 76, 30, 3, 31); b.rect(IRON, 112, 30, 3, 31); b.rect(IRON, 76, 58, 39, 3); b.rect(EMPTY, 90, 58, 2, 3); b.rect(WATER, 79, 48, 33, 10);
+      b.rect(EMPTY, 34, 90, 27, 9); b.fuse([8, 86], [8, 88], [34, 88], [34, 97]); b.fuse([59, 97], [59, 88], [88, 88], [88, 148], [60, 148]); end(b, 60, 150, -1);
+    },
+  },
+  {
+    name: 'Light air',
+    tip: "There's nothing to walk on. Look up.",
+    hint: 'Gas is lighter than air. A roof can hold it.',
+    match: [6, 106],
+    tray: ['oil', 'gas'],
+    par: 1,
+    solution: [['gas', 48, 96]],
+    draw(b) {
+      b.rect(STONE, 14, 70, 71, 5); b.rect(STONE, 14, 75, 3, 6); b.rect(STONE, 82, 75, 3, 6);
+      b.rect(STONE, 0, 110, 34, 70); b.rect(STONE, 66, 110, 54, 70); b.rect(STONE, 34, 172, 32, 8);
+      b.fuse([6, 106], [6, 108], [22, 108], [22, 77]); b.fuse([76, 77], [76, 108], [80, 108]); end(b, 80, 110);
+    },
+  },
+  {
+    name: 'Backwards',
+    tip: 'The pale stuff ignores me. Something else upsets it.',
+    hint: 'Firesalt bursts into flame when it gets wet. Where will the water end up?',
+    match: [6, 60],
+    tray: ['powder', 'salt'],
+    par: 1,
+    solution: [['salt', 66, 105]],
+    draw(b) {
+      b.rect(STONE, 0, 120, 120, 60); b.rect(EMPTY, 42, 120, 34, 12); b.rect(STONE, 0, 66, 38, 5); b.fuse([6, 60], [6, 64], [42, 64], [42, 69], [58, 69]);
+      b.rect(IRON, 46, 40, 3, 26); b.rect(IRON, 76, 40, 3, 26); b.rect(IRON, 46, 66, 33, 3); b.rect(ICE, 52, 66, 6, 3); b.rect(WATER, 49, 56, 27, 10);
+      b.fuse([74, 128], [74, 118], [80, 118]); end(b, 80, 120);
+    },
+  },
+  {
+    name: 'Shut the lid',
+    tip: 'Whoever built this roof left a hole in it.',
+    hint: 'Cover the hole first. Then let the gas up.',
+    match: [6, 111],
+    tray: ['oil', 'gas', 'stone'],
+    par: 2,
+    solution: [['stone', 48, 60], ['gas', 48, 99]],
+    draw(b) {
+      b.rect(STONE, 14, 78, 71, 5); b.rect(EMPTY, 43, 78, 12, 5); b.rect(STONE, 14, 83, 3, 6); b.rect(STONE, 82, 83, 3, 6);
+      b.rect(STONE, 0, 115, 120, 65); b.rect(EMPTY, 30, 115, 38, 30); b.rect(WATER, 30, 121, 38, 24);
+      b.fuse([6, 111], [6, 113], [22, 113], [22, 85]); b.fuse([76, 85], [76, 113], [80, 113]); end(b, 80, 115);
+    },
+  },
+  {
+    name: 'Floor and ceiling',
+    tip: 'One cord ends low, the next one starts high.',
+    hint: 'One of your pieces spreads along the water, another along the ceiling.',
+    match: [6, 111],
+    tray: ['wood', 'gas', 'oil'],
+    par: 2,
+    solution: [['oil', 36, 102], ['gas', 63, 93]],
+    draw(b) {
+      b.rect(STONE, 0, 115, 120, 65); b.rect(EMPTY, 24, 115, 47, 30); b.rect(WATER, 24, 122, 47, 23);
+      b.rect(STONE, 36, 60, 49, 5); b.rect(STONE, 36, 65, 3, 6); b.rect(STONE, 82, 65, 3, 6);
+      b.fuse([6, 111], [6, 113], [24, 113], [24, 120]); b.fuse([46, 120], [46, 67]); b.fuse([76, 67], [76, 113], [80, 113]); end(b, 80, 115);
+    },
+  },
+  {
+    name: 'Kettle',
+    tip: 'That firesalt is thirsty, and nobody can reach it.',
+    hint: 'Steam is water too. Fill the pan, and heat it from below.',
+    match: [6, 136],
+    tray: ['oil', 'water', 'wood'],
+    par: 2,
+    solution: [['wood', 36, 126], ['water', 63, 120]],
+    draw(b) {
+      b.rect(STONE, 0, 140, 120, 40); b.rect(EMPTY, 28, 140, 16, 32); b.rect(EMPTY, 52, 140, 24, 10);
+      b.rect(COPPER, 44, 140, 4, 14); b.rect(COPPER, 44, 150, 32, 4); b.fuse([6, 136], [6, 140], [26, 140]);
+      b.rect(STONE, 48, 66, 4, 64); b.rect(STONE, 76, 100, 44, 40);
+      // The niche: a shelf of firesalt under a roof, open to the shaft on the left.
+      b.rect(STONE, 59, 100, 21, 6); b.rect(STONE, 55, 66, 25, 26); b.rect(STONE, 78, 92, 2, 2);
+      for (let k = 0; k < 16; k++) b.rect(SALT, 62 + k, 99 - Math.min(k, 7), 1, 1 + Math.min(k, 7));
+      b.fuse([78, 94], [78, 98], [80, 98]); end(b, 80, 100);
+    },
+  },
+  {
+    name: 'Loose ends',
+    tip: 'I burn the rope. You think about the rest.',
+    hint: 'The drain drinks all the water. Cover it, and have firesalt waiting at the far end.',
+    match: [10, 20],
+    tray: ['salt', 'stone', 'powder'],
+    par: 2,
+    solution: [['stone', 42, 114], ['salt', 69, 111]],
+    draw(b) {
+      b.rect(STONE, 0, 26, 38, 4); b.fuse([10, 20], [10, 24], [42, 24], [42, 40]); b.block(HEAVY, 36, 41, 14, 10, true);
+      b.rect(IRON, 30, 72, 3, 22); b.rect(IRON, 52, 72, 3, 22); b.rect(GLASS, 33, 91, 19, 3); b.rect(WATER, 33, 82, 19, 9);
+      b.rect(STONE, 0, 130, 120, 50); b.rect(STONE, 76, 124, 44, 10); b.rect(EMPTY, 32, 130, 21, 42); b.rect(STONE, 22, 108, 4, 22); b.rect(EMPTY, 60, 130, 16, 8);
+      b.fuse([74, 134], [74, 122], [80, 122]); end(b, 80, 124);
+    },
+  },
+  {
     name: 'Thick door',
-    tip: 'One bag only dents this door. Pack it close.',
+    tip: 'This door laughs at one bag.',
+    hint: 'Pile both bags against the door, then lead the fire to them.',
     match: [8, 110],
     tray: ['powder', 'powder', 'oil'],
     par: 3,
@@ -179,9 +351,24 @@ export const LEVELS = [
     },
   },
   {
-    id: 9,
+    name: 'Softly',
+    tip: 'You put things down gently. Glass only breaks from a fall.',
+    hint: "Hold the weight up with something that won't be there for long.",
+    match: [6, 46],
+    tray: ['copper', 'wood', 'weight'],
+    par: 2,
+    solution: [['wood', 51, 30], ['weight', 51, 21]],
+    draw(b) {
+      b.rect(STONE, 0, 50, 40, 6); b.rect(STONE, 62, 50, 20, 6); b.fuse([6, 46], [6, 50], [38, 50]);
+      b.rect(IRON, 38, 84, 3, 24); b.rect(IRON, 62, 84, 3, 24); b.rect(GLASS, 41, 105, 21, 3); b.rect(WATER, 41, 96, 21, 9);
+      b.rect(STONE, 0, 130, 120, 50); b.rect(EMPTY, 36, 130, 40, 8); b.rect(STONE, 76, 124, 44, 10); b.rect(SALT, 60, 130, 14, 8); b.rect(SALT, 66, 126, 8, 4);
+      b.fuse([74, 134], [74, 122], [80, 122]); end(b, 80, 124);
+    },
+  },
+  {
     name: 'Two at once',
     tip: 'One match. Two vaults.',
+    hint: 'Fire can run both ways at once. The left gap has a floor, the right one does not.',
     match: [60, 62],
     tray: ['powder', 'wood', 'oil'],
     par: 2,
@@ -207,9 +394,39 @@ export const LEVELS = [
     },
   },
   {
-    id: 10,
+    name: 'Pay the toll',
+    tip: "That plate wants something heavy. What's heavy in here?",
+    hint: 'Gold is heavy. Open the first vault, and have something waiting under the tank.',
+    match: [4, 74],
+    tray: ['oil', 'powder', 'salt'],
+    par: 2,
+    solution: [['oil', 15, 69], ['salt', 96, 132]],
+    draw(b) {
+      b.rect(STONE, 0, 80, 60, 14); b.rect(EMPTY, 10, 80, 13, 10); b.fuse([4, 74], [4, 78], [10, 78], [10, 84]); b.fuse([21, 84], [21, 78]); end(b, 21, 80);
+      b.rect(STONE, 0, 150, 120, 30); b.rect(EMPTY, 90, 150, 17, 8);
+      b.rect(IRON, 86, 60, 3, 24); b.rect(IRON, 108, 60, 3, 24); b.rect(WATER, 89, 75, 19, 6); b.plate(66, 150, 16, [89, 81, 19, 3]);
+      b.fuse([90, 154], [88, 154], [88, 166], [58, 166], [58, 148]); end(b, 58, 150, -1);
+    },
+  },
+  {
+    name: 'Clockwork',
+    tip: 'Think it through backwards, from the vault to me.',
+    hint: 'Metal crosses the water. The weight opens the tank. Firesalt does the rest.',
+    match: [4, 56],
+    tray: ['wood', 'copper', 'salt', 'powder'],
+    par: 2,
+    solution: [['copper', 39, 45], ['salt', 21, 114]],
+    draw(b) {
+      b.rect(STONE, 0, 60, 72, 8); b.rect(STONE, 28, 60, 21, 16); b.rect(WATER, 31, 60, 15, 12); b.fuse([4, 56], [4, 60], [27, 60]); b.fuse([49, 60], [82, 60], [82, 70]);
+      b.block(HEAVY, 76, 71, 14, 10, true); b.rect(STONE, 0, 130, 120, 50); b.plate(75, 130, 16, [11, 100, 17, 3]);
+      b.rect(IRON, 8, 84, 3, 20); b.rect(IRON, 28, 84, 3, 20); b.rect(WATER, 11, 93, 17, 7); b.rect(EMPTY, 10, 130, 20, 8); b.rect(STONE, 30, 124, 40, 8);
+      b.fuse([28, 134], [28, 122], [32, 122]); end(b, 32, 124);
+    },
+  },
+  {
     name: 'The big one',
-    tip: 'Use whatever you like.',
+    tip: 'Everything you know, all in one room.',
+    hint: 'Powder on the top shelf, oil by the ice, wood at the bottom.',
     match: [6, 32],
     tray: ['oil', 'powder', 'wood', 'ice', 'stone', 'water'],
     par: 3,
@@ -239,3 +456,4 @@ export const LEVELS = [
     },
   },
 ];
+LEVELS.forEach((l, k) => { l.id = k + 1; });

@@ -73,12 +73,20 @@ export const sfx = {
   place() { tone(260, 0.09, { type: 'triangle', vol: 0.26, to: 150 }); hush(0.05, { vol: 0.12, from: 2400 }); buzz(12); },
   /** Letting go: powder rustles, liquid glugs, solid things knock. */
   drop(kind) {
-    if (kind === 'powder') hush(0.34, { vol: 0.2, from: 3400, to: 1500, type: 'bandpass', q: 0.8 });
+    if (kind === 'gas') { hush(0.5, { vol: 0.12, from: 700, to: 3000, type: 'bandpass', q: 1.5 }); buzz(8); return; }
+    if (kind === 'powder' || kind === 'salt') hush(0.34, { vol: 0.2, from: 3400, to: 1500, type: 'bandpass', q: 0.8 });
     else if (kind === 'oil' || kind === 'water') for (let k = 0; k < 4; k++) tone(330 - k * 24 + (kind === 'water' ? 130 : 0), 0.1, { vol: 0.13, to: 520 - k * 30, at: k * 0.075 });
     else { sfx.place(); return; }
     buzz([8, 30, 8]);
   },
-  link() { tone(660, 0.09, { type: 'triangle', vol: 0.13 }); tone(990, 0.16, { type: 'triangle', vol: 0.13, at: 0.07 }); buzz(14); },
+  smash() { hush(0.35, { vol: 0.3, from: 6500, to: 2600, type: 'highpass' }); for (let k = 0; k < 9; k++) tone(1900 + Math.random() * 2600, 0.14, { vol: 0.06, at: Math.random() * 0.22 }); buzz([20, 20, 40]); },
+  thud() { tone(120, 0.28, { vol: 0.5, to: 38 }); hush(0.14, { vol: 0.2, from: 700, to: 120 }); buzz(45); },
+  press() { tone(420, 0.1, { type: 'square', vol: 0.06, to: 400 }); tone(630, 0.2, { type: 'triangle', vol: 0.16, at: 0.09 }); hush(0.7, { vol: 0.08, from: 300, to: 900, type: 'bandpass', q: 4 }); buzz(20); },
+  fizz() {
+    if (!ctx || ctx.currentTime - lastHiss < 0.07) return;
+    lastHiss = ctx.currentTime;
+    hush(0.16, { vol: 0.1, from: 4200 + Math.random() * 3000, to: 8000, type: 'highpass' });
+  },
   no() { tone(170, 0.14, { type: 'square', vol: 0.06, to: 110 }); },
   match() { hush(0.35, { vol: 0.22, from: 3200, to: 900, type: 'bandpass' }); buzz(10); },
   catches() {

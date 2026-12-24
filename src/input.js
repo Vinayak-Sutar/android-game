@@ -2,9 +2,10 @@
 //
 // The piece floats above the finger so it is never hidden, snaps to a coarse
 // grid, and hops to the nearest spot that fits. No rotating, no pixel hunting.
-// While it is held, the board shows the pile or puddle it would become.
+// While it is held, only a shadow shows where it would come down. How it pours,
+// what it touches and what will burn is for the player to find out.
 
-import { W, H, SNAP, addPiece, pourStep, fork, pieceCells, contacts, blastReach } from './sim.js';
+import { W, H, SNAP, pieceCells } from './sim.js';
 import * as view from './view.js';
 
 const board = document.getElementById('board');
@@ -15,8 +16,7 @@ const LIFT = 58;                               // CSS pixels above a finger
  *         refused(), tapMatch(), tapBoard() }
  */
 export function setupInput(game) {
-  // { kind, x, y } is what the finger holds. `at` is the grid spot it would be
-  // let go at, `land` what it would look like once it has come to rest there.
+  // { kind, x, y } is what the finger holds, `at` the grid spot it would be let go at.
   let drag = null;
   let base = null;                             // the board without the held piece
 
@@ -39,24 +39,8 @@ export function setupInput(game) {
     return best;
   }
 
-  /**
-   * Lets the piece go in a copy of the board, to show how it would settle.
-   * Works for a few milliseconds a frame, so a slow phone sees it pour a little
-   * later instead of the drag stuttering.
-   */
-  function landing(kind, at, was) {
-    const s = was ? was.s : fork(base);
-    const id = game.pieces.length + 1;
-    if (!was) addPiece(s, { kind, x: at.x, y: at.y }, id);
-    const until = performance.now() + 5;
-    while (pourStep(s)) if (performance.now() > until) break;
-    const cells = [];
-    for (let i = 0; i < s.own.length; i++) if (s.own[i] === id) cells.push(i);
-    return { s, id, cells, touch: contacts(s).filter((c) => c.id === id), reach: blastReach(s, id) };
-  }
-
   function begin(ev, kind, from) {
-    drag = { kind, from, touch: ev.pointerType !== 'mouse', id: ev.pointerId, moved: 0, sx: ev.clientX, sy: ev.clientY, at: null, land: null };
+    drag = { kind, from, touch: ev.pointerType !== 'mouse', id: ev.pointerId, moved: 0, sx: ev.clientX, sy: ev.clientY, at: null };
     base = game.settled();
     game.picked();
     move(ev);
@@ -71,9 +55,7 @@ export function setupInput(game) {
     drag.x = c.x;
     drag.y = c.y - lift;
     const inside = drag.x > -6 && drag.x < W + 6 && drag.y > -8 && drag.y < H + 2;
-    const at = inside ? nearest(drag.kind, drag.x, drag.y) : null;
-    if (!at || !drag.at || at.x !== drag.at.x || at.y !== drag.at.y) drag.land = null;
-    drag.at = at;
+    drag.at = inside ? nearest(drag.kind, drag.x, drag.y) : null;
     ev.preventDefault();
   }
 
@@ -86,6 +68,7 @@ export function setupInput(game) {
     if (d.from && (cancelled || d.moved < 8)) {              // only touched it: put it back
       game.pieces.splice(d.from.k, 0, d.from.p);
       game.changed();
+      if (d.onMatch && !cancelled) game.tapMatch();          // a puddle lies at Flick's feet
     } else if (!cancelled && d.at) {
       game.pieces.push({ kind: d.kind, x: d.at.x, y: d.at.y });
       game.dropped(world);
@@ -112,17 +95,19 @@ export function setupInput(game) {
     for (let y = Math.max(0, y0 - 6); y <= Math.min(H - 1, y0 + 6); y++) {
       for (let x = Math.max(0, x0 - 6); x <= Math.min(W - 1, x0 + 6); x++) {
         const d = (x - c.x) ** 2 + (y - c.y) ** 2;
-        if (own[y * W + x] && d < near) { near = d; hit = own[y * W + x]; }
+        if (own[y * W + x] && own[y * W + x] < 100 && d < near) { near = d; hit = own[y * W + x]; }
       }
     }
+    const f = view.feet(game.level);
+    const onMatch = Math.hypot(c.x - f.x, c.y - (f.y - 9)) < 15;
     if (hit) {
       const [p] = game.pieces.splice(hit - 1, 1);
       begin(ev, p.kind, { p, k: hit - 1 });
+      drag.onMatch = onMatch;
       game.changed(p.kind);
       return;
     }
-    const f = view.feet(game.level);
-    if (Math.hypot(c.x - f.x, c.y - (f.y - 9)) < 15) game.tapMatch();
+    if (onMatch) game.tapMatch();
   });
 
   window.addEventListener('pointermove', move, { passive: false });
@@ -131,11 +116,7 @@ export function setupInput(game) {
   board.addEventListener('contextmenu', (ev) => ev.preventDefault());
 
   return {
-    /** What is held right now. The landing is worked out here, at most once a frame. */
-    get ghost() {
-      if (drag && drag.at && !(drag.land && drag.land.s.still)) drag.land = landing(drag.kind, drag.at, drag.land);
-      return drag;
-    },
+    get ghost() { return drag; },
     drop() { drag = null; base = null; },
   };
 }

@@ -5,7 +5,7 @@
 // and takes the touches.
 
 import { W, H, buildLevel } from './sim.js';
-import { STONE, PIECES } from './materials.js';
+import { STONE, EMPTY, GAS, PIECES, pieceSize } from './materials.js';
 import * as gl from './gl.js';
 
 const glass = document.getElementById('world');
@@ -54,9 +54,10 @@ const R = (a, b) => a + Math.random() * (b - a);
 // --- worlds ----------------------------------------------------------------------
 
 export const WORLDS = [
-  { id: 'bank', name: 'The Old Bank', from: 1, to: 3, tint: [1.0, 0.98, 1.12] },
-  { id: 'ice', name: 'Frozen Tunnel', from: 4, to: 7, tint: [0.72, 1.05, 1.16] },
-  { id: 'gold', name: 'Treasure Hall', from: 8, to: 10, tint: [1.3, 0.94, 1.02] },
+  { id: 'bank', name: 'The Old Bank', from: 1, to: 6, tint: [1.0, 0.98, 1.12] },
+  { id: 'ice', name: 'Frozen Tunnel', from: 7, to: 12, tint: [0.72, 1.05, 1.16] },
+  { id: 'lab', name: "Alchemist's Lab", from: 13, to: 18, tint: [0.80, 1.12, 0.86] },
+  { id: 'gold', name: 'Treasure Hall', from: 19, to: 24, tint: [1.3, 0.94, 1.02] },
 ];
 export const worldOf = (id) => WORLDS.find((w) => id >= w.from && id <= w.to) || WORLDS[0];
 
@@ -127,7 +128,8 @@ function vaultFront(v, s) {
 
 // --- what is in the hand ------------------------------------------------------------------
 
-const HELD = { powder: [17, 21], oil: [14.7, 21], water: [14.7, 21], ice: [14, 14], wood: [34, 5.4], stone: [28, 7.4] };
+const HELD = { powder: [17, 21], oil: [14.7, 21], water: [14.7, 21], ice: [14, 14], wood: [34, 5.4], stone: [28, 7.4],
+  gas: [14.7, 21], salt: [17, 21], copper: [34, 5.8], weight: [14, 11] };
 
 function drawHeld(g, time) {
   const [w, h] = HELD[g.kind];
@@ -140,59 +142,53 @@ function drawHeld(g, time) {
 
 // --- marks -----------------------------------------------------------------------------------
 
-/** The dotted way down from the hand to where it will land. */
-function drawDrop(g, time) {
-  if (!g.at || !g.land) return;
-  let bottom = 0;
-  for (const i of g.land.cells) bottom = Math.max(bottom, (i / W) | 0);
-  const top = g.y + HELD[g.kind][1] / 2 - 1;
-  if (bottom < top + 5) return;
-  ctx.fillStyle = 'rgba(255,255,255,.75)';
-  for (let y = top + ((time * 9) % 4); y < bottom - 2; y += 4) {
-    ctx.globalAlpha = 0.25 + 0.6 * ((y - top) / (bottom - top));
-    ctx.beginPath(); ctx.arc(g.at.x + 0.5, y, 0.62, 0, 7); ctx.fill();
+/**
+ * Where a piece let go at (x, y) first meets something: straight down, or up
+ * for gas. That is all the help there is. What happens next is the puzzle.
+ */
+function landing(s, kind, x, y) {
+  const up = PIECES[kind].mat === GAS;
+  const { w } = pieceSize(kind);
+  const half = PIECES[kind].r ? 1 : w >> 1;
+  let best = up ? 0 : H;
+  for (let q = Math.max(0, x - half); q <= Math.min(W - 1, x + half); q++) {
+    let k = y;
+    while (k >= 0 && k < H && (s.mat[k * W + q] === EMPTY || s.mat[k * W + q] === GAS)) k += up ? -1 : 1;
+    best = up ? Math.max(best, k + 1) : Math.min(best, k);
+  }
+  return best;
+}
+
+function drawShadow(s, kind, x, y, time, col = '255,255,255') {
+  const to = landing(s, kind, x, y);
+  const up = to < y;
+  const half = HELD[kind][1] / 2;
+  const wide = PIECES[kind].r ? 6 : HELD[kind][0] / 2;
+  const dir = up ? -1 : 1;
+  ctx.fillStyle = `rgba(${col},.8)`;
+  for (let d = half + 1 + ((time * 9) % 4); d < Math.abs(to - y) - 1; d += 4) {
+    ctx.globalAlpha = 0.25 + (0.5 * d) / Math.max(1, Math.abs(to - y));
+    ctx.beginPath(); ctx.arc(x + 0.5, y + d * dir, 0.6, 0, 7); ctx.fill();
   }
   ctx.globalAlpha = 1;
+  ctx.fillStyle = 'rgba(10,4,30,.5)';
+  ctx.beginPath(); ctx.ellipse(x + 0.5, to, wide, 1.5, 0, 0, 7); ctx.fill();
+  ctx.strokeStyle = `rgba(${col},.9)`; ctx.lineWidth = 0.5; ctx.stroke();
 }
 
-/** The held powder's blast: anything outside this ring is safe from it. */
-function drawReach(q, time) {
-  const g = ctx.createRadialGradient(q.x, q.y, q.r * 0.3, q.x, q.y, q.r);
-  g.addColorStop(0, 'rgba(255,140,60,0)');
-  g.addColorStop(1, 'rgba(255,120,50,.26)');
-  ctx.fillStyle = g;
-  ctx.beginPath(); ctx.arc(q.x, q.y, q.r, 0, 7); ctx.fill();
-  ctx.strokeStyle = 'rgba(255,196,120,.95)';
-  ctx.lineWidth = 0.55;
-  ctx.setLineDash([2.6, 1.8]);
-  ctx.lineDashOffset = -time * 5;
-  ctx.stroke();
+/** A bought hint: this piece, let go here. */
+function drawHint(s, h, time) {
+  drawShadow(s, h.kind, h.x, h.y, time, '255,214,90');
+  const [w, t] = HELD[h.kind];
+  ctx.strokeStyle = 'rgba(255,214,90,.95)'; ctx.lineWidth = 0.8;
+  ctx.setLineDash([2.4, 1.6]); ctx.lineDashOffset = -time * 5;
+  ctx.beginPath(); ctx.roundRect(h.x - w / 2 - 1.5, h.y - t / 2 - 1.5, w + 3, t + 3, 3); ctx.stroke();
   ctx.setLineDash([]);
-}
-
-/** Where pieces meet something: a spark = fire crosses, a drop = water spoils. */
-function drawTouch(t, time) {
-  const x = t.x + 0.5;
-  const y = t.y + 0.5;
-  const p = 0.5 + 0.5 * Math.sin(time * 5 + t.x);
-  ctx.fillStyle = t.wet ? '#1c5fb0' : '#7a2f12';
-  ctx.beginPath(); ctx.arc(x, y + 0.35, 3.1, 0, 7); ctx.fill();
-  ctx.fillStyle = t.wet ? '#3fa7ff' : '#ff8a2b';
-  ctx.beginPath(); ctx.arc(x, y, 3.0 + p * 0.25, 0, 7); ctx.fill();
-  ctx.strokeStyle = '#fff'; ctx.lineWidth = 0.5; ctx.stroke();
-  ctx.fillStyle = '#fff';
-  ctx.beginPath();
-  if (t.wet) {
-    ctx.moveTo(x, y - 2);
-    ctx.bezierCurveTo(x + 2.1, y + 0.2, x + 1.5, y + 1.8, x, y + 1.8);
-    ctx.bezierCurveTo(x - 1.5, y + 1.8, x - 2.1, y + 0.2, x, y - 2);
-  } else {                                     // a little flame
-    ctx.moveTo(x + 0.2, y - 2.1);
-    ctx.bezierCurveTo(x + 0.5, y - 0.9, x + 1.8, y - 0.3, x + 1.5, y + 0.9);
-    ctx.bezierCurveTo(x + 1.2, y + 2.2, x - 1.3, y + 2.2, x - 1.5, y + 0.8);
-    ctx.bezierCurveTo(x - 1.7, y - 0.2, x - 0.6, y - 0.5, x + 0.2, y - 2.1);
-  }
-  ctx.fill();
+  if (!h.n) return;
+  ctx.fillStyle = '#ffcb45';
+  ctx.beginPath(); ctx.arc(h.x - w / 2 - 1, h.y - t / 2 - 1, 3.4, 0, 7); ctx.fill();
+  ctx.fillStyle = '#5a2503'; ctx.font = `900 5px ${FONT}`; ctx.textAlign = 'center';
+  ctx.fillText(String(h.n), h.x - w / 2 - 1, h.y - t / 2 + 0.8);
 }
 
 /** Ripples around Flick: tap here. */
@@ -250,11 +246,19 @@ export function opened(e, v) {
   }
 }
 
-/** A piece has just come to rest against something. */
-export function link(t) {
-  rings.push({ x: t.x, y: t.y, r: 1, to: 12, t: 0, col: t.wet ? '110,195,255' : '255,214,140' });
-  for (let k = 0; k < 7; k++) spark(t.x, t.y, R(-28, 28), R(-50, -8), R(0.2, 0.5), t.wet ? '#9fdcff' : '#ffe08a', 0.8);
+export function smash(e) {
+  cam.shake = Math.min(9, cam.shake + 3.5);
+  for (let k = 0; k < Math.min(70, e.cells.length); k++) {
+    const i = e.cells[(k * 7) % e.cells.length];
+    spark(i % W, (i / W) | 0, R(-55, 55), R(-60, 30), R(0.3, 0.9), ['#ffffff', '#bfeaff', '#8fd3ff'][k % 3], R(0.6, 1.3));
+  }
 }
+export function thud(e) {
+  cam.shake = Math.min(9, cam.shake + 4);
+  for (let k = 0; k < 12; k++) spark(e.x + R(-7, 7), e.y, R(-40, 40), R(-30, -4), R(0.2, 0.5), '#cdbfe6', 1);
+}
+export function press(e) { rings.push({ x: e.x, y: e.y, r: 3, to: 22, t: 0, col: '130,255,160' }); }
+export function fizz(i) { for (let k = 0; k < 2; k++) spark(i % W, (i / W) | 0, R(-30, 30), R(-70, -20), R(0.2, 0.5), k ? '#ffffff' : '#a8f0ff', 0.7); }
 
 /** The bag or flask pops as it is let go. */
 export function pop(p) {
@@ -358,19 +362,19 @@ function aim() {
   org.y = y - hh / z + (Math.random() - 0.5) * j;
 }
 
-/** opts: { mode, ghost, touching, tapMe, died, time, dt } */
+/** opts: { mode, ghost, hints, tapMe, died, time, dt } */
 export function render(s, opts) {
   const { time, dt, mode } = opts;
   aim();
   const g = opts.ghost;
-  const land = g && g.land;
-  const hand = land && land.cells.length ? land.id : -1;
-  gl.draw(land ? land.s : s, {
-    cam: org, per: org.per, time, dt, tint: worldOf(s.level.id).tint, ghost: hand,
+  const hints = opts.hints || [];
+  gl.draw(s, {
+    cam: org, per: org.per, time, dt, tint: worldOf(s.level.id).tint,
     behind() { for (const v of s.vaults) vaultBehind(v); },
     front() {
       for (const v of s.vaults) vaultFront(v, s);
       drawFlick(s, mode, time);
+      for (const h of hints) gl.put(`p-${h.kind}`, h.x, h.y, HELD[h.kind][0], HELD[h.kind][1], 0, 1, 1, 1, 0.55 + 0.2 * Math.sin(time * 4));
       if (g) drawHeld(g, time);
       flying(dt);
     },
@@ -381,11 +385,8 @@ export function render(s, opts) {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(q, 0, 0, q, -org.x * q, -org.y * q);
   if (opts.tapMe) drawTapMe(s.level, time);
-  if (land) {
-    if (land.reach) drawReach(land.reach, time);
-    drawDrop(g, time);
-    for (const t of land.touch) drawTouch(t, time);
-  } else for (const t of opts.touching || []) drawTouch(t, time);
+  for (const h of hints) drawHint(s, h, time);
+  if (g && g.at) drawShadow(s, g.kind, g.at.x, g.at.y, time);
   if (opts.died >= 0) drawDied(opts.died, time);
   drawFx(dt);
   if (cam.flash > 0.01) {
