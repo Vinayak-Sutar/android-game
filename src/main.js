@@ -1,8 +1,9 @@
 // The game itself: screens, the setup / run / result flow, and the clock.
 
 import { LEVELS } from './levels.js';
-import { createSim, step, fork, addPiece, pourStep, contacts, failReason, W } from './sim.js';
+import { createSim, step, fork, addPiece, pourStep, contacts, failReason, W, H } from './sim.js';
 import { PIECES, POWDER } from './materials.js';
+import { loadAll, urlOf } from './assets.js';
 import * as view from './view.js';
 import { setupInput } from './input.js';
 import { sfx, wake, setMuted } from './audio.js';
@@ -20,13 +21,11 @@ setMuted(save.muted);
 
 // --- state -----------------------------------------------------------------------
 
-let mode = 'demo';          // demo | setup | run | lost | won
+let mode = 'title';         // title | setup | run | lost | won
 let level = LEVELS[0];
 let sim = createSim(level);
 let paused = false;
 let fails = 0;
-let demoAt = 0;
-let demoEnd = 0;
 let time = 0;
 // Slow motion and the camera, both in real seconds.
 const slow = { rate: 1, want: 1, until: 0, next: 0, zoom: 1 };
@@ -45,6 +44,7 @@ const game = {
     addPiece(sim, game.pieces.at(-1), game.pieces.length);
     pouring = 1;
     sfx.drop(game.pieces.at(-1).kind);
+    if (PIECES[game.pieces.at(-1).kind].r) view.pop(game.pieces.at(-1));
     drawTray();
   },
   refused(onBoard) { if (onBoard) sfx.no(); else sfx.tap(); },
@@ -92,15 +92,12 @@ function guide(mine) {
   const { kind } = game.pieces.at(-1);
   if (level.id > 3 || kind === 'stone') return;
   if (mine.some((c) => c.wet)) tip('Water is touching it there. Wet things will not burn.');
-  else if (mine.length > 1) tip('Fire can cross here now. Tap the match.');
+  else if (mine.length > 1) tip('Fire can cross here now. Tap me!');
   else if (mine.length) tip('It touches in one place. Fire also needs a way out.');
   else tip('Nothing touches it, so fire cannot reach it.');
 }
 
 // --- the tray --------------------------------------------------------------------
-
-const icons = {};
-for (const k of Object.keys(PIECES)) icons[k] = view.pieceIcon(k);
 
 // Slots are built once per level and only restyled after that: a slot must not
 // be swapped out from under the finger that is dragging from it.
@@ -109,9 +106,9 @@ function buildTray() {
     const b = document.createElement('div');
     b.className = 'slot';
     b.dataset.kind = kind;
-    const c = document.createElement('canvas');
-    c.width = 30; c.height = 18;
-    c.getContext('2d').drawImage(icons[kind], 0, 0);
+    const c = document.createElement('img');
+    c.src = urlOf(`p-${kind}`);
+    c.alt = '';
     const t = document.createElement('span');
     t.textContent = PIECES[kind].label;
     b.append(c, t);
@@ -136,8 +133,10 @@ function drawTray() {
 }
 
 function tip(text, bad) {
+  const say = $('say');
+  if ($('tip').textContent !== text) { say.classList.remove('hop'); void say.offsetWidth; say.classList.add('hop'); }
   $('tip').textContent = text;
-  $('tip').classList.toggle('bad', !!bad);
+  say.classList.toggle('bad', !!bad);
   // Stuck players may move on.
   if (bad && fails >= 4 && level.id < LEVELS.length) {
     const b = document.createElement('button');
@@ -150,7 +149,7 @@ function tip(text, bad) {
 // --- flow -------------------------------------------------------------------------
 
 function show(id) {
-  document.body.classList.toggle('front', id === 'title');
+  document.body.classList.toggle('front', id === 'title' || id === 'levels');
   for (const s of ['title', 'levels', 'pause', 'win']) $(s).classList.toggle('on', s === id);
 }
 
@@ -159,6 +158,8 @@ function calm() {
   view.cam.zoom = 1;
   view.clearFx();
 }
+
+const room = (id) => { $('room').style.backgroundImage = `url(${urlOf(`bg-${id}`)})`; };
 
 function load(id) {
   level = LEVELS.find((l) => l.id === id) || LEVELS[0];
@@ -169,10 +170,12 @@ function load(id) {
   calm();
   rebuild();
   show(null);
-  $('name').innerHTML = `<b>${level.id}</b> &nbsp;${level.name}`;
+  $('name').innerHTML = `<b>${level.id}</b>${level.name}`;
+  room(view.worldOf(level.id).id);
   tip(level.tip);
   buildTray();
   drawTray();
+  fit();
 }
 
 function light() {
@@ -224,31 +227,51 @@ function win() {
   });
 }
 
+const LOCK = '<svg viewBox="0 0 24 24"><path d="M6 10V8a6 6 0 0112 0v2h1a1 1 0 011 1v9a2 2 0 01-2 2H6a2 2 0 01-2-2v-9a1 1 0 011-1zm3 0h6V8a3 3 0 00-6 0z"/></svg>';
+const starRow = (n) => [1, 2, 3].map((k) => `<img src="${urlOf('star')}" alt="" class="${k > n ? 'off' : ''}">`).join('');
+
 function levelList() {
-  mode = mode === 'demo' ? 'demo' : 'setup';
-  $('grid').replaceChildren(...LEVELS.map((l) => {
-    const b = document.createElement('button');
-    const n = save.stars[l.id] || 0;
-    b.className = `lv${l.id === save.open && !n ? ' next' : ''}`;
-    b.disabled = l.id > save.open;
-    b.innerHTML = `<span>${l.id}. ${l.name}</span><small><b>${'★'.repeat(n)}</b>${'★'.repeat(3 - n)}</small>`;
-    b.onclick = () => { wake(); sfx.tap(); load(l.id); };
-    return b;
+  mode = 'title';
+  $('total').textContent = `${LEVELS.reduce((a, l) => a + (save.stars[l.id] || 0), 0)}/${LEVELS.length * 3}`;
+  $('places').replaceChildren(...view.WORLDS.map((w) => {
+    const card = document.createElement('section');
+    card.className = 'place';
+    card.style.backgroundImage = `url(${urlOf(`bg-${w.id}`)})`;
+    card.innerHTML = `<h3>${w.name}</h3><div class="set"></div>`;
+    for (const l of LEVELS.filter((q) => q.id >= w.from && q.id <= w.to)) {
+      const b = document.createElement('button');
+      const n = save.stars[l.id] || 0;
+      const shut = l.id > save.open;
+      b.className = `lv${n ? ' done' : shut ? '' : ' next'}`;
+      b.disabled = shut;
+      b.setAttribute('aria-label', `Level ${l.id}, ${l.name}${shut ? ', locked' : `, ${n} stars`}`);
+      b.innerHTML = shut ? LOCK : `${l.id}<span>${starRow(n)}</span>`;
+      b.onclick = () => { wake(); sfx.tap(); load(l.id); };
+      card.lastElementChild.append(b);
+    }
+    return card;
   }));
   show('levels');
 }
 
-// The title screen plays solved levels behind the logo.
-function demo() {
-  mode = 'demo';
-  paused = false;
-  calm();
-  level = LEVELS[[0, 3, 5, 9, 6][demoAt++ % 5]];
-  sim = createSim(level, level.solution.map(([kind, x, y]) => ({ kind, x, y })));
-  demoEnd = 0;
+// The title: Flick lights up, the vault blows, coins fly, and round again.
+const scene = $('scene');
+for (let k = 0; k < 14; k++) {
+  const c = document.createElement('img');
+  c.className = 'c';
+  c.src = urlOf(k % 3 ? 'coin1' : 'coin2');
+  c.alt = '';
+  c.style.cssText = `--x:${(k % 2 ? 1 : -1) * (8 + ((k * 37) % 48))}vw;--y:-${12 + ((k * 23) % 26)}vh;--w:${(k % 5) * 0.05}s`;
+  scene.append(c);
+}
+const ACTS = [['idle', 1700], ['lit', 1500], ['boom', 1500], ['calm', 1700]];
+function playScene(k = 0) {
+  if (!$('title').classList.contains('on')) { setTimeout(playScene, 600); return; }
+  scene.dataset.s = ACTS[k][0];
+  setTimeout(() => playScene((k + 1) % ACTS.length), ACTS[k][1]);
 }
 
-function title() { demo(); show('title'); checkBuild(); }
+function title() { mode = 'title'; paused = false; room('bank'); show('title'); checkBuild(); }
 
 const acts = {
   play() { goFull(); load(save.open); },
@@ -307,29 +330,28 @@ async function checkBuild() {
 // --- the clock -------------------------------------------------------------------------
 
 function hear(e) {
-  const quiet = mode === 'demo';
   switch (e.t) {
     case 'boom':
       view.boom(e);
-      if (!quiet) sfx.boom(e.n, slow.rate < 0.6);
-      if (sim.booms > 1 && !quiet) view.count(`x${sim.booms}`, e.x, Math.max(16, e.y - 12), '#ffe08a', Math.min(1.5, 0.8 + sim.booms * 0.06));
+      sfx.boom(e.n, slow.rate < 0.6);
+      if (sim.booms > 1) view.count(`x${sim.booms}`, e.x, Math.max(16, e.y - 12), '#ffe08a', Math.min(1.5, 0.8 + sim.booms * 0.06));
       break;
     case 'near':
       if (time > slow.next) {
         slow.next = time + 3; slow.until = time + 1.15; slow.want = 0.13; slow.zoom = 1.55; slow.hold = true;
         view.cam.tx = e.x; view.cam.ty = e.y;
-        if (!quiet) sfx.hold();
+        sfx.hold();
       }
       break;
     case 'open':
-      view.opened(e);
+      view.opened(e, sim.vaults[e.id]);
       slow.until = time + 0.75; slow.want = 0.3; slow.hold = false; slow.next = time + 1.2;
-      if (!quiet) sfx.open();
+      sfx.open();
       break;
     case 'chip': view.chips(e.i); break;
-    case 'catch': if (!quiet && e.m !== POWDER) sfx.catches(); break;
-    case 'hiss': case 'melt': if (!quiet) sfx.hiss(); break;
-    case 'match': if (!quiet) sfx.match(); break;
+    case 'catch': if (e.m !== POWDER) sfx.catches(); break;
+    case 'hiss': case 'melt': sfx.hiss(); break;
+    case 'match': sfx.match(); break;
     default:
   }
 }
@@ -341,10 +363,13 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  if (!held) advance(dt);
+  if (held) return;
+  if (mode === 'run' || input.ghost) view.pace(dt);
+  advance(dt);
 }
 
 function advance(dt) {
+  if (mode === 'title') return;
   time += dt;
 
   if (time > slow.until && slow.want < 1) {
@@ -372,28 +397,41 @@ function advance(dt) {
     }
     if (owed > 6) owed = 0;
   }
-  if (mode === 'demo' && sim.state !== 'run') { demoEnd += dt; if (demoEnd > 3.4) demo(); }
-
   if (mode === 'setup' && pouring) pour();
 
+  const g = input.ghost;
+  const calmNow = mode === 'setup' && !pouring;
   view.render(sim, {
-    setup: mode === 'setup', ghost: input.ghost, touching: mode === 'setup' && !pouring ? touching : [], died: mode === 'lost' && !sim.hurt ? sim.lastHot : -1, time, dt,
+    mode, ghost: g, time, dt,
+    touching: calmNow ? touching : [],
+    tapMe: calmNow && !g && game.pieces.length > 0,
+    died: mode === 'lost' && !sim.hurt ? sim.lastHot : -1,
   });
 }
 
+/** The board fills the width where it can; the rock runs on to the screen's edges. */
 function fit() {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const roomH = vh - 46 - 30 - (vh < 640 ? 100 : 118);
-  const w = Math.floor(Math.min(vw - 12, 560, (roomH * 2) / 3));
-  view.resize(w, Math.floor(w * 1.5));
+  const top = $('say').getBoundingClientRect().bottom + 2;
+  const low = $('bottom').getBoundingClientRect().top - 4;
+  const s = Math.min(vw / W, (low - top) / H, 5.4);
+  view.resize((vw - W * s) / 2, top + (low - top - H * s) / 2, s, vw, vh);
 }
 window.addEventListener('resize', fit);
 document.addEventListener('visibilitychange', () => { last = performance.now(); });
 
-fit();
 title();
-requestAnimationFrame(frame);
+playScene();
+loadAll((n, all) => { $('load').firstElementChild.style.width = `${(100 * n) / all}%`; }).then(() => {
+  if (!view.setup()) throw new Error('This browser cannot draw the game (no WebGL 2).');
+  document.body.classList.add('ready');
+  fit();
+  requestAnimationFrame(frame);
+}).catch((e) => {
+  $('load').className = 'bad';
+  $('load').textContent = `${e.message} Try Force refresh below.`;
+});
 
 // For testing from the console.
 window.bv = {

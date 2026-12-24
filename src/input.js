@@ -5,6 +5,7 @@
 // While it is held, the board shows the pile or puddle it would become.
 
 import { W, H, SNAP, addPiece, pourStep, fork, pieceCells, contacts, blastReach } from './sim.js';
+import * as view from './view.js';
 
 const board = document.getElementById('board');
 const LIFT = 58;                               // CSS pixels above a finger
@@ -19,10 +20,7 @@ export function setupInput(game) {
   let drag = null;
   let base = null;                             // the board without the held piece
 
-  const toCell = (ev) => {
-    const r = board.getBoundingClientRect();
-    return { x: ((ev.clientX - r.left) / r.width) * W, y: ((ev.clientY - r.top) / r.height) * H, scale: H / r.height };
-  };
+  const toCell = (ev) => view.toCell(ev.clientX, ev.clientY);
 
   /** The nearest snapped spot that fits, close to (x, y). */
   function nearest(kind, x, y) {
@@ -54,7 +52,7 @@ export function setupInput(game) {
     while (pourStep(s)) if (performance.now() > until) break;
     const cells = [];
     for (let i = 0; i < s.own.length; i++) if (s.own[i] === id) cells.push(i);
-    return { s, cells, touch: contacts(s).filter((c) => c.id === id), reach: blastReach(s, id) };
+    return { s, id, cells, touch: contacts(s).filter((c) => c.id === id), reach: blastReach(s, id) };
   }
 
   function begin(ev, kind, from) {
@@ -123,8 +121,8 @@ export function setupInput(game) {
       game.changed(p.kind);
       return;
     }
-    const [mx, my] = game.level.match;
-    if (Math.hypot(c.x - mx, c.y - (my - 3)) < 14) game.tapMatch();
+    const f = view.feet(game.level);
+    if (Math.hypot(c.x - f.x, c.y - (f.y - 9)) < 15) game.tapMatch();
   });
 
   window.addEventListener('pointermove', move, { passive: false });

@@ -8,6 +8,7 @@
 //     the browser's copies, and reloads.
 
 import { BUILD, BUILT } from './build.js';
+import { ALL } from './assets.js';
 
 export { BUILD, BUILT };
 
@@ -50,6 +51,8 @@ export async function hardRefresh(onStep = () => {}) {
   onStep('Downloading…');
   for (const f of ['./', './index.html']) await fetch(new URL(f, here), { cache: 'reload' }).catch(() => {});
   await refetch(new URL('./src/main.js', here).href, (n) => onStep(`Downloading… ${n}`));
+  onStep('Downloading pictures…');
+  await Promise.all(ALL.map((u) => fetch(u, { cache: 'reload' }).catch(() => {})));
   onStep('Restarting…');
   location.reload();
 }

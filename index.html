@@ -4,139 +4,217 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Boom Vault</title>
-<meta name="theme-color" content="#151024">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23454e6e'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%23ffcf4d' stroke-width='3'/%3E%3Cpath d='M16 4v24M4 16h24' stroke='%23ffcf4d' stroke-width='2.4'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#171130">
+<link rel="icon" href="./assets/icon.png">
+<link rel="apple-touch-icon" href="./assets/icon.png">
 <style>
   :root{
-    --ink:#fbf4ff; --dim:#b3a7cf; --bg:#151024; --card:#2a2145; --card-hi:#3a2f5e;
-    --gold:#ffcf4d; --hot:#ff6b3d; --red:#ff4d5e; --edge:rgba(0,0,0,.38);
+    --ink:#fff8ec; --dim:#c3b8e0; --night:#171130; --card:#33285e; --card-hi:#4a3b82; --lip:#1c1440;
+    --gold:#ffcb45; --gold-lip:#b86a12; --red:#f4524d; --red-lip:#98202f;
+    --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--night);color:var(--ink);
     font-family:"Trebuchet MS","Segoe UI",Roboto,system-ui,sans-serif;
     -webkit-user-select:none;user-select:none;touch-action:none;overscroll-behavior:none}
-  button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
-  button:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
-  #app{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;
-    padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
-  #top{width:100%;max-width:560px;height:46px;flex:none;display:flex;align-items:center;gap:6px;padding:0 8px}
-  #top h2{flex:1;margin:0;font-size:17px;font-weight:800;text-align:center;letter-spacing:.01em;white-space:nowrap}
-  #top h2 b{color:var(--gold)}
-  .icon{width:44px;height:44px;border-radius:12px;background:none;font-size:20px;display:grid;place-items:center;color:var(--dim)}
-  .icon:active{background:var(--card)}
-  .icon svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
-  #tip{height:30px;flex:none;margin:0;padding:0 14px;font-size:14px;line-height:1.1;color:var(--dim);display:flex;align-items:center;justify-content:center;text-align:center;max-width:560px}
-  #tip.bad{color:#ff9aa4}
-  #tip button{margin-left:10px;padding:5px 12px;border-radius:10px;background:var(--card-hi);font-weight:700;font-size:13px;color:var(--ink)}
-  #stage{position:relative;flex:none;border-radius:14px;overflow:hidden;box-shadow:0 0 0 2px rgba(255,255,255,.06),0 14px 40px rgba(0,0,0,.45)}
-  #board{display:block;touch-action:none}
+  img{display:block;-webkit-user-drag:none;pointer-events:none}
+  h1,h2,h3,p{margin:0}
 
-  #bottom{flex:1;min-height:0;width:100%;max-width:560px;display:flex;align-items:center;gap:10px;padding:8px 12px}
-  #tray{flex:1;min-width:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(62px,1fr));gap:8px;justify-content:start}
-  #tray.few{grid-template-columns:repeat(3,minmax(0,92px))}
-  .slot{height:66px;border-radius:14px;background:var(--card);box-shadow:inset 0 -3px 0 var(--edge);
-    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;font-weight:700;touch-action:none;cursor:grab}
-  #tray.many .slot{height:54px}
-  .slot canvas{width:54px;height:32px;image-rendering:pixelated;pointer-events:none}
-  #tray.many .slot canvas{height:26px;width:43px}
+  /* Buttons are blocks you press in. */
+  button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation;transition:transform .07s,box-shadow .07s}
+  button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+  .big,.plain,.icon{--h:5px;box-shadow:0 var(--h) 0 var(--under),0 calc(var(--h) + 5px) 12px rgba(8,4,24,.45),inset 0 2px 0 rgba(255,255,255,.38)}
+  .big:active,.plain:active,.icon:active{transform:translateY(4px);box-shadow:0 1px 0 var(--under),0 3px 6px rgba(8,4,24,.4),inset 0 2px 0 rgba(255,255,255,.25)}
+  .big{--under:var(--gold-lip);min-width:200px;min-height:60px;padding:0 28px;border-radius:20px;font-size:23px;font-weight:900;
+    color:#5a2503;background:linear-gradient(180deg,#ffe37d,var(--gold) 52%,#ffb32e);text-shadow:0 1px 0 rgba(255,255,255,.45)}
+  .plain{--under:var(--lip);min-height:48px;padding:0 20px;border-radius:16px;font-size:16px;font-weight:800;background:linear-gradient(180deg,#5a489b,var(--card-hi))}
+  .icon{--under:var(--lip);flex:none;width:44px;height:44px;border-radius:14px;padding:0;background:linear-gradient(180deg,#5a489b,var(--card-hi));display:grid;place-items:center}
+  .icon svg{width:22px;height:22px;stroke:#fff;fill:none;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
+
+  /* The room, the world, and the glass on top. */
+  #room{position:fixed;inset:0;background:center top/cover no-repeat}
+  #room::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(14,8,34,.5),rgba(14,8,34,.05) 26%,rgba(14,8,34,.12) 60%,rgba(14,8,34,.5))}
+  #world,#board{position:fixed;left:0;top:0;touch-action:none}
+  #world{pointer-events:none}
+
+  #top{position:fixed;left:0;right:0;top:0;margin:auto;max-width:560px;padding:calc(8px + var(--safe-t)) 10px 0;display:flex;align-items:center;gap:8px;pointer-events:none}
+  #top button{pointer-events:auto}
+  #name{flex:1;text-align:center;font-size:18px;font-weight:900;white-space:nowrap;text-shadow:0 2px 0 rgba(10,4,30,.7),0 0 12px rgba(10,4,30,.7)}
+  #name b{display:inline-grid;place-items:center;min-width:28px;height:28px;margin-right:6px;padding:0 6px;border-radius:9px;background:var(--gold);color:#5a2503;text-shadow:none;font-size:16px;box-shadow:0 3px 0 var(--gold-lip)}
+  #say{position:fixed;left:0;right:0;top:calc(62px + var(--safe-t));margin:auto;max-width:460px;padding:0 12px;display:flex;align-items:center;gap:10px;pointer-events:none}
+  #face{flex:none;width:44px;height:44px;border-radius:50%;background:#ffe9c4 url(./assets/flick-idle.webp) 50% 3px/42px auto no-repeat;box-shadow:0 0 0 3px #fff,0 4px 0 2px rgba(20,10,50,.4)}
+  #tip{position:relative;flex:1;min-height:44px;padding:7px 14px;border-radius:16px;background:#fffaf0;color:#3a2551;font-size:15px;line-height:1.2;font-weight:700;display:flex;align-items:center;gap:10px;box-shadow:0 4px 0 rgba(20,10,50,.4)}
+  #tip::before{content:"";position:absolute;left:-7px;top:50%;margin-top:-7px;border:7px solid transparent;border-left:0;border-right-color:#fffaf0}
+  #say.bad #face{background-image:url(./assets/flick-lost.webp)}
+  #say.bad #tip{background:#ffe0dc;color:#7a1626}
+  #say.bad #tip::before{border-right-color:#ffe0dc}
+  #say.hop{animation:hop .32s cubic-bezier(.2,1.8,.5,1)}
+  @keyframes hop{from{transform:translateY(-8px) scale(.96)}}
+  #tip button{flex:none;margin-left:auto;pointer-events:auto;min-height:36px;padding:0 12px;border-radius:12px;background:var(--card-hi);color:#fff;font-weight:800;font-size:14px;box-shadow:0 3px 0 var(--lip)}
+
+  #bottom{position:fixed;left:0;right:0;bottom:calc(10px + var(--safe-b));margin:auto;width:calc(100% - 16px);max-width:540px;display:flex;align-items:center;gap:12px;
+    padding:10px 12px 12px;border-radius:26px;background:rgba(28,19,64,.86);box-shadow:0 0 0 2px rgba(255,255,255,.09),0 10px 26px rgba(6,2,20,.5)}
+  #tray{flex:1;min-width:0;display:grid;gap:8px;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .slot{height:76px;border-radius:17px;background:linear-gradient(180deg,#5b49a0,#43357c);box-shadow:0 4px 0 var(--lip),inset 0 2px 0 rgba(255,255,255,.22);
+    display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;padding:6px 4px 7px;font-size:12px;line-height:1;font-weight:800;touch-action:none;cursor:grab}
+  .slot img{flex:1;min-height:0;max-width:92%;object-fit:contain;filter:drop-shadow(0 3px 2px rgba(10,4,34,.45))}
   .slot span{pointer-events:none}
-  .slot.used{opacity:.28;box-shadow:none;background:transparent;outline:2px dashed rgba(255,255,255,.25);outline-offset:-2px;cursor:default}
-  #tray.locked .slot{opacity:.35}
-  #go{flex:none;width:88px;height:88px;border-radius:50%;font-weight:900;font-size:17px;letter-spacing:.02em;
-    background:radial-gradient(circle at 35% 28%,#ffb04a,var(--hot) 58%,#d43a2f);color:#fff;text-shadow:0 2px 0 rgba(90,10,0,.45);
-    box-shadow:inset 0 -5px 0 rgba(110,20,10,.45),0 6px 18px rgba(255,90,40,.32);transition:transform .08s}
-  #go:active{transform:scale(.94)}
-  #go.again{background:var(--card-hi);box-shadow:inset 0 -5px 0 var(--edge);text-shadow:none;font-size:15px}
-  #go.pulse{animation:pulse .9s ease-in-out infinite alternate}
-  @keyframes pulse{to{transform:scale(1.07)}}
+  #tray.many .slot{height:54px;padding:4px 4px 5px;font-size:11px;border-radius:14px}
+  .slot.used{background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 2px rgba(255,255,255,.14);cursor:default}
+  .slot.used img,.slot.used span{opacity:.22}
+  #tray.locked .slot{opacity:.45}
+  #go{flex:none;width:88px;height:88px;border-radius:50%;padding:0;font-weight:900;font-size:19px;color:#fff;text-shadow:0 2px 0 rgba(90,0,10,.55);
+    background:radial-gradient(circle at 36% 24%,#ff9a78,var(--red) 55%,#dd3440);box-shadow:0 6px 0 var(--red-lip),0 10px 18px rgba(8,4,24,.5),inset 0 3px 0 rgba(255,255,255,.35),0 0 0 4px rgba(255,255,255,.12)}
+  #go:active{transform:translateY(4px);box-shadow:0 2px 0 var(--red-lip),0 4px 8px rgba(8,4,24,.5),inset 0 3px 0 rgba(255,255,255,.25)}
+  #go.again{background:radial-gradient(circle at 36% 24%,#8d7ad8,#5f4cab 60%,#4f3e95);box-shadow:0 6px 0 var(--lip),0 10px 18px rgba(8,4,24,.5),inset 0 3px 0 rgba(255,255,255,.3)}
+  #go.pulse{animation:pulse .7s ease-in-out infinite alternate}
+  @keyframes pulse{to{transform:scale(1.08)}}
 
-  .sheet{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:18px;text-align:center}
+  .sheet{position:fixed;inset:0;display:none;flex-direction:column;align-items:center}
   .sheet.on{display:flex}
-  .big{min-width:210px;min-height:56px;padding:0 26px;border-radius:18px;font-size:20px;font-weight:900;
-    background:linear-gradient(180deg,#ffb04a,var(--hot));box-shadow:inset 0 -5px 0 rgba(110,20,10,.45);text-shadow:0 2px 0 rgba(90,10,0,.4)}
-  .plain{min-height:46px;padding:0 20px;border-radius:14px;font-size:15px;font-weight:700;background:var(--card-hi);box-shadow:inset 0 -3px 0 var(--edge)}
-  .big:active,.plain:active{transform:translateY(2px)}
+  .front #world,.front #board,.front #top,.front #say,.front #bottom{visibility:hidden}
 
-  .front #top,.front #tip,.front #bottom{visibility:hidden}
-  #title{position:fixed;inset:0;background:linear-gradient(180deg,rgba(21,16,36,.86),rgba(21,16,36,.28) 42%,rgba(21,16,36,.9) 82%);justify-content:space-between;
-    padding:calc(9vh + env(safe-area-inset-top,0px)) 20px calc(18px + env(safe-area-inset-bottom,0px))}
-  #title h1{margin:0;font-size:clamp(50px,17vw,84px);line-height:.86;font-weight:900;letter-spacing:-.02em;text-transform:uppercase;
-    color:var(--gold);text-shadow:0 5px 0 #b3451f,0 10px 26px rgba(0,0,0,.55)}
-  #title h1 span{display:block;color:#fff;text-shadow:0 5px 0 #4a4f7c,0 10px 26px rgba(0,0,0,.55)}
-  #title p{margin:16px 0 0;font-size:17px;font-weight:700;color:var(--ink);text-shadow:0 2px 8px #000}
-  .col{display:flex;flex-direction:column;align-items:center;gap:12px;width:100%}
+  /* Title: Flick and a vault act out the whole game in four seconds. */
+  #title{justify-content:space-between;padding:calc(5vh + var(--safe-t)) 20px calc(16px + var(--safe-b));background:radial-gradient(90% 46% at 50% 58%,rgba(255,176,80,.20),transparent),linear-gradient(180deg,transparent 55%,rgba(14,8,34,.8) 82%)}
+  #logo{width:min(88vw,430px,46vh);animation:float 4s ease-in-out infinite alternate}
+  @keyframes float{from{transform:rotate(-1.2deg)}to{transform:translateY(8px) rotate(1.2deg)}}
+  #scene{position:relative;width:min(80vw,340px,38vh);aspect-ratio:1/1;margin:0 auto}
+  #scene img{position:absolute}
+  #scene::before{content:"";position:absolute;left:-4%;right:-4%;bottom:-3%;height:12%;border-radius:50%;background:radial-gradient(closest-side,rgba(6,2,20,.7),transparent)}
+  #scene .v{right:0;bottom:0;width:80%}
+  #scene .v.o,#scene .v.h,#scene .d{opacity:0}
+  #scene .d{right:12%;bottom:12%;width:56%}
+  #scene .f{left:0;bottom:-3%;height:62%;opacity:0;transform-origin:50% 100%}
+  #scene .c{left:58%;bottom:36%;width:13%;opacity:0}
+  #scene[data-s=idle] .f0,#scene[data-s=lit] .f1,#scene[data-s=boom] .f2,#scene[data-s=calm] .f2{opacity:1}
+  #scene[data-s=idle] .f0{animation:breathe 1s ease-in-out infinite alternate}
+  #scene[data-s=lit] .f1{animation:jump .42s cubic-bezier(.3,0,.5,1) infinite alternate}
+  #scene[data-s=lit] .v.h{opacity:1;transition:opacity .9s .4s}
+  #scene[data-s=lit] .v{animation:shake .09s linear .5s infinite alternate}
+  #scene[data-s=boom] .c0,#scene[data-s=calm] .c0,#scene[data-s=boom] .h,#scene[data-s=calm] .h{opacity:0}
+  #scene[data-s=boom] .o,#scene[data-s=calm] .o{opacity:1}
+  #scene[data-s=boom] .f2,#scene[data-s=calm] .f2{animation:jump .36s cubic-bezier(.2,.6,.5,1) infinite alternate}
+  #scene[data-s=boom] .d{animation:door 1s cubic-bezier(.2,.5,.6,1) forwards}
+  #scene[data-s=boom] .c{animation:coin 1.25s linear var(--w) both}
+  @keyframes breathe{to{transform:scale(1.03,.965)}}
+  @keyframes jump{to{transform:translateY(-9%) scale(.98,1.03)}}
+  @keyframes shake{from{transform:translateX(-1.2%)}to{transform:translateX(1.2%)}}
+  @keyframes door{0%{opacity:1;transform:none}45%{transform:translate(-30%,-70%) scale(1.45) rotate(-120deg)}100%{opacity:1;transform:translate(-60vw,130vh) scale(2.1) rotate(-300deg)}}
+  @keyframes coin{0%{opacity:1;transform:none;animation-timing-function:cubic-bezier(.1,.6,.4,1)}40%{transform:translate(calc(var(--x)*.55),var(--y)) rotate(200deg);animation-timing-function:cubic-bezier(.6,0,.9,.5)}96%{opacity:1}100%{opacity:0;transform:translate(var(--x),46vh) rotate(560deg)}}
+  .col{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;gap:14px;width:100%}
+  #load{width:200px;height:18px;margin:21px 0;border-radius:9px;background:rgba(10,4,30,.7);box-shadow:0 0 0 2px rgba(255,255,255,.16);overflow:hidden}
+  #load i{display:block;width:0;height:100%;border-radius:9px;background:linear-gradient(180deg,#ffe37d,var(--gold))}
+  #load.bad{width:auto;height:auto;padding:12px 16px;border-radius:14px;font-weight:700}
+  body:not(.ready) #title .plain[data-act=levels],body:not(.ready) #title .big,.ready #load{display:none}
 
-  .build{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:center;font-size:13px;color:var(--dim)}
-  .build button{min-height:44px;padding:0 14px;border-radius:12px;background:var(--card);font-weight:700;font-size:13px;color:var(--ink)}
+  .build{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;justify-content:center;font-size:13px;color:var(--dim)}
+  .build button{min-height:44px;padding:0 6px;background:none;font-weight:800;font-size:13px;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
   .build.stale span{color:var(--gold)}
-  .build.stale button{background:var(--gold);color:#3a2300}
+  .build.stale button{padding:0 14px;border-radius:12px;background:var(--gold);color:#5a2503;text-decoration:none}
 
-  #levels{position:fixed;inset:0;background:var(--bg);justify-content:flex-start;padding-top:calc(16px + env(safe-area-inset-top,0px));overflow:auto;touch-action:pan-y}
-  #levels h2{margin:6px 0 8px;font-size:24px;font-weight:900}
-  #grid{width:100%;max-width:460px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
-  .lv{min-height:74px;border-radius:16px;background:var(--card);box-shadow:inset 0 -4px 0 var(--edge);text-align:left;padding:10px 14px;font-weight:800;font-size:15px;display:flex;flex-direction:column;justify-content:space-between}
-  .lv small{font-size:14px;letter-spacing:.1em;color:rgba(255,255,255,.2)}
-  .lv small b{color:var(--gold)}
-  .lv.next{background:linear-gradient(180deg,#5b3a86,#46306f)}
-  .lv:disabled{opacity:.4;cursor:default}
+  /* Levels: one card per place. */
+  #levels{background:linear-gradient(180deg,#2a1f55,var(--night) 60%);overflow:auto;touch-action:pan-y;padding:calc(10px + var(--safe-t)) 12px calc(20px + var(--safe-b));gap:14px}
+  #levels header{width:100%;max-width:480px;display:flex;align-items:center;gap:10px}
+  #levels header h2{flex:1;font-size:24px;font-weight:900}
+  .total{display:flex;align-items:center;gap:6px;font-size:18px;font-weight:900}
+  .total img{width:26px}
+  .place{flex:none;width:100%;max-width:480px;padding:16px 14px 20px;border-radius:24px;background:50% 22%/cover;box-shadow:0 6px 0 #0c0820,inset 0 0 0 2px rgba(255,255,255,.13);position:relative;overflow:hidden}
+  .place::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(18,10,44,.25),rgba(18,10,44,.62))}
+  .place>*{position:relative}
+  .place h3{font-size:19px;font-weight:900;margin:0 4px 10px;text-shadow:0 2px 0 rgba(10,4,30,.8),0 0 10px rgba(10,4,30,.8)}
+  .place div.set{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .lv{aspect-ratio:1/1.12;border-radius:18px;padding:0 0 8%;background:linear-gradient(180deg,#6a57b4,#4a3b88);box-shadow:0 5px 0 var(--lip),inset 0 2px 0 rgba(255,255,255,.3);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:28px;line-height:1;font-weight:900;text-shadow:0 2px 0 rgba(20,10,50,.6)}
+  .lv:active{transform:translateY(4px);box-shadow:0 1px 0 var(--lip)}
+  .lv span{display:flex;gap:1px}
+  .lv span img{width:19px}
+  img.off{filter:brightness(0);opacity:.35}
+  .lv.done{background:linear-gradient(180deg,#8f7be0,#5f4cab)}
+  .lv.next{background:linear-gradient(180deg,#ffe37d,var(--gold) 52%,#ffb32e);color:#5a2503;text-shadow:none;box-shadow:0 5px 0 var(--gold-lip),inset 0 2px 0 rgba(255,255,255,.5);animation:pulse .8s ease-in-out infinite alternate}
+  .lv:disabled{background:rgba(24,15,56,.78);box-shadow:inset 0 0 0 2px rgba(255,255,255,.1);cursor:default}
+  .lv svg{width:26px;height:26px;fill:rgba(255,255,255,.42)}
 
-  #win,#pause{background:rgba(16,10,28,.62)}
-  #win{justify-content:flex-end;padding-bottom:22px;background:linear-gradient(180deg,transparent 30%,rgba(16,10,28,.88) 72%)}
-  #win h2,#pause h2{margin:0;font-size:34px;font-weight:900;text-shadow:0 3px 0 rgba(0,0,0,.5)}
-  #win h2{color:var(--gold)}
-  #stars{display:flex;gap:8px;font-size:46px;line-height:1}
-  #stars i{font-style:normal;color:rgba(255,255,255,.16);transform:scale(.8);transition:transform .25s cubic-bezier(.2,2.2,.5,1),color .1s}
-  #stars i.on{color:var(--gold);transform:none;text-shadow:0 4px 0 #b3711f}
-  #wininfo{margin:0;font-size:14px;color:var(--ink);opacity:.9}
-  .row{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
-  .row .big{min-width:150px}
-  @media (prefers-reduced-motion:reduce){#go.pulse{animation:none}#stars i{transition:none}}
+  #pause{justify-content:center;gap:16px;background:rgba(14,8,34,.72);padding:18px}
+  .panel{display:flex;flex-direction:column;align-items:stretch;gap:15px;width:min(100%,330px);padding:22px 22px 14px;border-radius:28px;background:linear-gradient(180deg,#41337a,#2b2058);box-shadow:0 0 0 3px rgba(255,255,255,.12),0 8px 0 #120b2c,0 22px 50px rgba(4,0,16,.6);text-align:center}
+  .panel h2{font-size:28px;font-weight:900;text-shadow:0 3px 0 rgba(16,8,40,.6)}
+  #win{justify-content:flex-end;padding:0 10px calc(10px + var(--safe-b));pointer-events:none}
+  #win .panel{width:min(100%,420px);pointer-events:auto;padding:0 18px 20px;gap:10px;align-items:center}
+  #win.on .panel{animation:rise .42s cubic-bezier(.2,1.35,.5,1)}
+  @keyframes rise{from{transform:translateY(110%)}}
+  #win h2{color:var(--gold);font-size:30px}
+  #stars{display:flex;align-items:flex-end;gap:4px;margin-top:-38px}
+  #stars i{position:relative;width:78px;height:76px;background:url(./assets/star.webp) center/contain no-repeat}
+  #stars i:nth-child(2){width:98px;height:96px;margin-bottom:12px}
+  #stars i{filter:brightness(.22) saturate(.4)}
+  #stars i.on{filter:drop-shadow(0 4px 0 #a85c10);animation:star .42s cubic-bezier(.2,1.9,.5,1)}
+  @keyframes star{from{transform:scale(2.1) rotate(-40deg);opacity:0}}
+  #wininfo{font-size:15px;font-weight:700;color:var(--dim)}
+  .row{display:flex;gap:12px;align-items:center;justify-content:center;width:100%;margin-top:6px}
+  .row .big{min-width:0;flex:1.2}
+  .row .plain{flex:1;min-height:60px;padding:0 10px}
+  @media (max-height:700px){#title{padding-top:calc(2vh + var(--safe-t));padding-bottom:calc(4px + var(--safe-b))}#logo{width:min(80vw,38vh)}#scene{width:32vh}#title .col{gap:10px}#title .big{min-height:52px}#title .plain{min-height:42px}#load{margin:17px 0}}
+  @media (max-height:620px){.slot{height:62px}#go{width:74px;height:74px;font-size:17px}#tray.many .slot{height:46px}}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
-<body>
-<div id="app">
-  <div id="top">
-    <button class="icon" id="back" aria-label="Levels"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
-    <h2 id="name"></h2>
-    <button class="icon" id="menu" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
-  </div>
-  <p id="tip"></p>
-  <div id="stage">
-    <canvas id="board"></canvas>
-    <div class="sheet" id="win">
-      <h2>Vault open!</h2>
-      <div id="stars"><i>★</i><i>★</i><i>★</i></div>
-      <p id="wininfo"></p>
-      <div class="row"><button class="plain" data-act="replay">Try another way</button><button class="big" data-act="next">Next</button></div>
-    </div>
-  </div>
-  <div id="bottom">
-    <div id="tray"></div>
-    <button id="go">Light</button>
+<body class="front">
+<div id="room"></div>
+<canvas id="world"></canvas>
+<canvas id="board"></canvas>
+
+<div id="top">
+  <button class="icon" id="back" aria-label="Levels"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <h2 id="name"></h2>
+  <button class="icon" id="menu" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+</div>
+<div id="say"><div id="face"></div><div id="tip" role="status"></div></div>
+<div id="bottom">
+  <div id="tray"></div>
+  <button id="go">Light</button>
+</div>
+
+<div class="sheet" id="win">
+  <div class="panel">
+    <div id="stars"><i></i><i></i><i></i></div>
+    <h2>Vault open!</h2>
+    <p id="wininfo"></p>
+    <div class="row"><button class="plain" data-act="replay">Try again</button><button class="big" data-act="next">Next</button></div>
   </div>
 </div>
 
-<div class="sheet" id="pause" style="position:fixed">
-  <h2>Paused</h2>
-  <button class="big" data-act="resume">Keep playing</button>
-  <button class="plain" data-act="clear">Take all pieces back</button>
-  <button class="plain" data-act="mute" id="mute">Sound: on</button>
-  <button class="plain" data-act="levels">Levels</button>
-  <div class="build"><span></span><button data-act="update">Force refresh</button></div>
+<div class="sheet" id="pause">
+  <div class="panel">
+    <h2>Paused</h2>
+    <button class="big" data-act="resume">Keep playing</button>
+    <button class="plain" data-act="clear">Take all pieces back</button>
+    <button class="plain" data-act="mute" id="mute">Sound: on</button>
+    <button class="plain" data-act="levels">Levels</button>
+    <div class="build"><span></span><button data-act="update">Force refresh</button></div>
+  </div>
 </div>
 
 <div class="sheet" id="levels">
-  <h2>Pick a vault</h2>
-  <div id="grid"></div>
-  <button class="plain" data-act="title">Back</button>
+  <header>
+    <button class="icon" data-act="title" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h2>Pick a vault</h2>
+    <div class="total"><img src="./assets/star.webp" alt=""><span id="total"></span></div>
+  </header>
+  <div id="places" class="col"></div>
 </div>
 
 <div class="sheet on" id="title">
-  <div>
-    <h1><span>Boom</span>Vault</h1>
-    <p>Open every vault. Never use the key.</p>
+  <h1><img id="logo" src="./assets/logo.webp" alt="Boom Vault"></h1>
+  <div id="scene" data-s="idle" aria-hidden="true">
+    <img class="v c0" src="./assets/vault.webp" alt="">
+    <img class="v h" src="./assets/vault-hurt.webp" alt="">
+    <img class="v o" src="./assets/vault-open.webp" alt="">
+    <img class="f f0" src="./assets/flick-idle.webp" alt="">
+    <img class="f f1" src="./assets/flick-lit.webp" alt="">
+    <img class="f f2" src="./assets/flick-win.webp" alt="">
+    <img class="d" src="./assets/vault-door.webp" alt="">
   </div>
   <div class="col">
+    <div id="load"><i></i></div>
     <button class="big" data-act="play">Play</button>
     <button class="plain" data-act="levels">Levels</button>
     <div class="build"><span></span><button data-act="update">Force refresh</button></div>

@@ -14,7 +14,7 @@ export const LEVELS = [
   {
     id: 1,
     name: 'Mind the gap',
-    tip: 'Drag the powder into the gap. Then tap the match.',
+    tip: 'Drag the powder into the gap. Then tap me!',
     match: [12, 114],
     tray: ['powder'],
     par: 1,

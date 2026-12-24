@@ -17,7 +17,7 @@ if (process.argv.includes('--install')) {
 } else {
   const file = 'src/build.js';
   const staged = git('diff', '--cached', '--name-only').split('\n').filter(Boolean);
-  if (staged.some((f) => (f.startsWith('src/') && f !== file) || f === 'index.html')) {
+  if (staged.some((f) => (f.startsWith('src/') && f !== file) || f.startsWith('assets/') || f === 'index.html')) {
     for (const check of [['tools/check-sim.mjs'], ['tools/check-levels.mjs', '0']]) {
       const r = spawnSync(process.execPath, check, { cwd: root, encoding: 'utf8' });
       if (r.status !== 0) {
