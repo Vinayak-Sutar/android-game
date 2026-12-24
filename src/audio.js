@@ -63,7 +63,8 @@ function hush(dur, { vol = 0.2, from = 1000, to = from, type = 'lowpass', at = 0
   n.start(t, Math.random() * 0.5); n.stop(t + dur + 0.02);
 }
 
-const buzz = (p) => { if (!muted && navigator.vibrate) { try { navigator.vibrate(p); } catch { /* not allowed yet */ } } };
+const tapped = () => !navigator.userActivation || navigator.userActivation.hasBeenActive;
+const buzz = (p) => { if (!muted && navigator.vibrate && tapped()) { try { navigator.vibrate(p); } catch { /* not allowed yet */ } } };
 
 export const sfx = {
   start() { step = 0; },

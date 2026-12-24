@@ -58,22 +58,22 @@ export const LEVELS = [
     match: [6, 122],
     tray: ['stone', 'powder'],
     par: 2,
-    solution: [['stone', 57, 87], ['powder', 24, 117]],
+    solution: [['stone', 63, 123], ['powder', 24, 117]],
     draw(b) {
       b.rect(STONE, 0, 162, 120, 18);
       b.rect(STONE, 0, 128, 46, 6);
       b.rect(EMPTY, 14, 128, 21, 4);
       b.fuse([6, 124], [6, 126], [14, 126], [14, 130]);
-      b.fuse([33, 130], [33, 126], [60, 126], [60, 135]);
+      b.fuse([33, 130], [33, 126], [37, 126], [37, 112], [45, 112], [45, 126], [60, 126], [60, 135]);
       b.rect(STONE, 52, 132, 4, 30);
       b.rect(STONE, 52, 148, 40, 14);
       b.rect(POWDER, 56, 136, 12, 12);
       b.vault(68, 126, 24, 22, 110);
-      b.rect(IRON, 41, 46, 3, 38);
-      b.rect(IRON, 77, 46, 3, 38);
-      b.rect(IRON, 41, 82, 39, 3);
-      b.rect(EMPTY, 54, 82, 4, 3);
-      b.rect(WATER, 44, 52, 33, 30);
+      b.rect(IRON, 57, 52, 3, 32);
+      b.rect(IRON, 93, 52, 3, 32);
+      b.rect(IRON, 57, 82, 39, 3);
+      b.rect(EMPTY, 81, 82, 2, 3);
+      b.rect(WATER, 60, 64, 33, 18);
     },
   },
   {

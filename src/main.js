@@ -261,7 +261,7 @@ function hear(e) {
     case 'boom':
       view.boom(e);
       if (!quiet) sfx.boom(e.n, slow.rate < 0.6);
-      if (sim.booms > 1 && !quiet) view.say(`x${sim.booms}`, e.x, Math.max(16, e.y - 12), '#ffe08a', Math.min(1.5, 0.8 + sim.booms * 0.06));
+      if (sim.booms > 1 && !quiet) view.count(`x${sim.booms}`, e.x, Math.max(16, e.y - 12), '#ffe08a', Math.min(1.5, 0.8 + sim.booms * 0.06));
       break;
     case 'near':
       if (time > slow.next) {

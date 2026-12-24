@@ -325,7 +325,8 @@ export function chips(i) {
   spark(x, y, R(-40, 40), R(-60, 0), R(0.3, 0.7), '#a9aed8', 0.9);
 }
 
-export function say(text, x, y, col = '#fff', big = 1) { floats.push({ text, x, y, t: 0, col, big }); }
+/** One counter, not a pile of them: a new number takes over from the last. */
+export function count(text, x, y, col = '#fff', big = 1) { floats.length = 0; floats.push({ text, x: Math.max(12, Math.min(W - 12, x)), y, t: 0, col, big }); }
 export function clearFx() { sparks.length = 0; rings.length = 0; floats.length = 0; cam.shake = 0; cam.flash = 0; }
 
 function drawFx(dt) {
