@@ -6,7 +6,7 @@ import { PIECES, POWDER } from './materials.js';
 import { loadAll, urlOf } from './assets.js';
 import * as view from './view.js';
 import { setupInput } from './input.js';
-import { sfx, wake, rest as hushAll, burn, setMuted } from './audio.js';
+import { sfx, wake, rest as hushAll, burn, setMuted, soundState } from './audio.js';
 import { rewarded } from './ads.js';
 import { BUILD, BUILT, latestBuild, hardRefresh } from './update.js';
 
@@ -450,6 +450,8 @@ $('menu').onclick = () => {
   $('pause').querySelector('[data-act=retry]').disabled = mode === 'setup';
   $('pause').querySelector('[data-act=reset]').disabled = $('reset').disabled;
   show('pause');
+  // For testing: what the phone says about the sound. A moment later, so its clock has moved.
+  if (UNLOCK_ALL) setTimeout(() => { $('heard').textContent = `Sound check: ${soundState()}`; }, 400);
   checkBuild();
 };
 

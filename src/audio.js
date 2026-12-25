@@ -28,10 +28,41 @@ function warmth() {
   return w;
 }
 
+const apple = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+let still = null;                              // older iPhones: a silent track that keeps the sound on
+/** Half a second of nothing, as a sound file. */
+function silence() {
+  const b = new Uint8Array(44 + 4000).fill(128);
+  const v = new DataView(b.buffer);
+  const text = (at, t) => { for (let i = 0; i < t.length; i++) b[at + i] = t.charCodeAt(i); };
+  text(0, 'RIFF'); v.setUint32(4, 4036, true); text(8, 'WAVEfmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+  text(36, 'data'); v.setUint32(40, 4000, true);
+  return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+}
+
+/**
+ * An iPhone counts sound made in code as ringer sound, so silent mode mutes it.
+ * Calling the game a player puts it on the media volume, like a video. It is set
+ * back first, because the phone can forget it and skips a value it thinks it has.
+ */
+function claim() {
+  const s = navigator.audioSession;
+  if (s) { try { s.type = 'auto'; if (!muted) s.type = 'playback'; } catch { /* stays as it was */ } return; }
+  if (!apple()) return;
+  if (muted) { still?.pause(); return; }
+  if (!still) { still = new Audio(silence()); still.loop = true; }
+  still.play().catch(() => {});
+}
+
 function build() {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return;
+  claim();
   ctx = new AC();
+  if (ctx.state !== 'running') ctx.resume().catch(() => {});
   asked = 0; heard = -1; fire = null;
   const limit = ctx.createDynamicsCompressor();
   limit.threshold.value = -20; limit.ratio.value = 6; limit.attack.value = 0.003; limit.release.value = 0.14;
@@ -54,7 +85,7 @@ export function wake() {
   if (!ctx || ctx.state === 'closed') { build(); return; }
   const now = performance.now();
   if (ctx.state !== 'running') {
-    if (asked && now - asked > 700) { ctx.close().catch(() => {}); build(); return; }
+    if (asked && now - asked > 1200) { ctx.close().catch(() => {}); build(); return; }
     if (!asked) asked = now;
     ctx.resume().catch(() => {});
     return;
@@ -65,14 +96,26 @@ export function wake() {
   if (now - heardAt > 700) { heard = ctx.currentTime; heardAt = now; }
 }
 
-/** Quiet while the game is out of sight. */
+/**
+ * Quiet while the game is out of sight. An iPhone may bring the sound back
+ * saying it runs while nothing is heard, so there the next tap starts a new one.
+ */
 export function rest(hidden) {
   if (!ctx || ctx.state === 'closed') return;
   heard = -1;
+  if (apple()) {
+    if (hidden) { ctx.close().catch(() => {}); ctx = null; fire = null; still?.pause(); }
+    return;
+  }
   if (hidden) ctx.suspend().catch(() => {}); else ctx.resume().catch(() => {});
 }
 
-export function setMuted(m) { muted = m; if (out) out.gain.value = m ? 0 : LOUD; }
+export function setMuted(m) { muted = m; if (out) out.gain.value = m ? 0 : LOUD; if (ctx) claim(); }
+
+/** What the phone says about the sound, for a screenshot when it is silent. */
+export const soundState = () => [ctx ? ctx.state : 'not started', ctx ? `${ctx.currentTime.toFixed(1)}s` : '',
+  navigator.audioSession ? navigator.audioSession.type : still ? 'silent track' : 'no session',
+  navigator.standalone || matchMedia('(display-mode: standalone)').matches ? 'home screen' : 'browser'].filter(Boolean).join(', ');
 
 let fire = null;                               // the roar under everything that burns
 let nextCrack = 0;
