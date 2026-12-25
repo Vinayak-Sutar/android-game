@@ -58,12 +58,12 @@ const R = (a, b) => a + Math.random() * (b - a);
 // --- worlds ----------------------------------------------------------------------
 
 export const WORLDS = [
-  { id: 'bank', name: 'The Old Bank', from: 1, to: 6 },
-  { id: 'ice', name: 'Frozen Tunnel', from: 7, to: 12 },
-  { id: 'lab', name: "Alchemist's Lab", from: 13, to: 18 },
-  { id: 'gold', name: 'Treasure Hall', from: 19, to: 24 },
-  { id: 'boiler', name: 'Boiler Room', from: 25, to: 30 },
-  { id: 'clock', name: 'Clock Tower', from: 31, to: 36 },
+  { id: 'bank', name: 'The Old Bank', from: 1, to: 8 },
+  { id: 'ice', name: 'Frozen Tunnel', from: 9, to: 16 },
+  { id: 'lab', name: "Alchemist's Lab", from: 17, to: 24 },
+  { id: 'gold', name: 'Treasure Hall', from: 25, to: 32 },
+  { id: 'boiler', name: 'Boiler Room', from: 33, to: 40 },
+  { id: 'clock', name: 'Clock Tower', from: 41, to: 48 },
 ];
 export const worldOf = (id) => WORLDS.find((w) => id >= w.from && id <= w.to) || WORLDS[0];
 
@@ -176,7 +176,7 @@ function propsFor(level) {
         if (hangs && full(x, y - 1, x + w, y) < w) continue;
         const cx = x + w / 2; const cy = y + h / 2;
         if (Math.hypot(cx - f.x, cy - f.y + 9) < 26 || list.some((q) => Math.hypot(q.x - cx, q.y - cy) < (q.w + w) * 0.62)) continue;
-        const score = ((x * 37 + y * 11 + level.id * 53) % 97) - (hangs ? 0 : y * 0.6);
+        const score = ((x * 37 + y * 11 + level.key * 53) % 97) - (hangs ? 0 : y * 0.6);
         if (!best || score > best.score) best = { name, x: cx, y: cy, w, h, turns, hangs, score };
       }
     }

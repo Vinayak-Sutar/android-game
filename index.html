@@ -55,12 +55,12 @@
   #name{flex:1;min-width:0;text-align:center;font-size:clamp(14px,4.5vw,18px);font-weight:900;white-space:nowrap;text-shadow:0 2px 0 rgba(10,4,30,.7),0 0 12px rgba(10,4,30,.7)}
   #name b{display:inline-grid;place-items:center;min-width:28px;height:28px;margin-right:6px;padding:0 6px;border-radius:9px;background:var(--gold);color:#5a2503;text-shadow:none;font-size:16px;box-shadow:0 3px 0 var(--gold-lip)}
   #say{position:fixed;left:0;right:0;top:calc(62px + var(--safe-t));margin:auto;max-width:460px;padding:0 12px;display:flex;align-items:center;gap:10px;pointer-events:none}
-  #face{flex:none;width:44px;height:44px;border-radius:50%;background:#ffe9c4 url(./assets/flick-idle.webp) 50% 3px/42px auto no-repeat;box-shadow:0 0 0 3px #fff,0 4px 0 2px rgba(20,10,50,.4)}
+  #face{flex:none;width:44px;height:44px;border-radius:50%;background:#ffe9c4 var(--flick-idle,url(./assets/flick-idle.webp)) 50% 3px/42px auto no-repeat;box-shadow:0 0 0 3px #fff,0 4px 0 2px rgba(20,10,50,.4)}
   #tip{position:relative;flex:1;min-height:48px;padding:6px 13px;border-radius:16px;background:#fffaf0;color:#3a2551;font-size:14.5px;line-height:1.2;font-weight:700;display:flex;align-items:center;gap:10px;box-shadow:0 4px 0 rgba(20,10,50,.4)}
   #tip::before{content:"";position:absolute;left:-7px;top:50%;margin-top:-7px;border:7px solid transparent;border-left:0;border-right-color:#fffaf0}
-  #say.bad #face{background-image:url(./assets/flick-lost.webp)}
-  #say.idea #face{background:#ffe9c4 url(./assets/flick-idea.webp) -23px -5px/71px auto no-repeat}
-  #say.blow #face{background:#ffe9c4 url(./assets/flick-blow.webp) -5px 3px/72px auto no-repeat}
+  #say.bad #face{background-image:var(--flick-lost,url(./assets/flick-lost.webp))}
+  #say.idea #face{background:#ffe9c4 var(--flick-idea,url(./assets/flick-idea.webp)) -23px -5px/71px auto no-repeat}
+  #say.blow #face{background:#ffe9c4 var(--flick-blow,url(./assets/flick-blow.webp)) -5px 3px/72px auto no-repeat}
   #say.bad #tip{background:#ffe0dc;color:#7a1626}
   #say.bad #tip::before{border-right-color:#ffe0dc}
   #ask{pointer-events:auto}
@@ -155,7 +155,36 @@
   #load{width:200px;height:18px;margin:21px 0;border-radius:9px;background:rgba(10,4,30,.7);box-shadow:0 0 0 2px rgba(255,255,255,.16);overflow:hidden}
   #load i{display:block;width:0;height:100%;border-radius:9px;background:linear-gradient(180deg,#ffe37d,var(--gold))}
   #load.bad{width:auto;height:auto;padding:12px 16px;border-radius:14px;font-weight:700}
-  body:not(.ready) #title .plain[data-act=levels],body:not(.ready) #title .big,.ready #load{display:none}
+  body:not(.ready) #title .pair,body:not(.ready) #title .big,.ready #load{display:none}
+
+  #title .pair{width:min(100%,300px)}
+  #who{display:flex;align-items:center;justify-content:center;gap:7px;min-width:0}
+  #who i{flex:none;width:30px;height:30px;border-radius:50%;background:#ffe9c4 var(--flick-idle,url(./assets/flick-idle.webp)) 50% 2px/28px auto no-repeat;box-shadow:0 0 0 2px #fff}
+  #who.long{font-size:13.5px;gap:5px}
+  #who span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+  /* Name and looks. */
+  #looks{justify-content:space-between;gap:10px;padding:calc(10px + var(--safe-t)) 12px calc(14px + var(--safe-b));background:radial-gradient(80% 40% at 50% 34%,rgba(255,190,90,.30),transparent),linear-gradient(180deg,rgba(23,17,48,.35),rgba(23,17,48,.9) 70%)}
+  #looks header{width:100%;max-width:480px;display:flex;align-items:center;gap:10px}
+  #looks header h2{flex:1;font-size:24px;font-weight:900}
+  #mirror{position:relative;flex:1;min-height:120px;width:min(100%,360px);padding:0;background:none}
+  #mirror::before{content:"";position:absolute;left:24%;right:24%;bottom:0;height:22px;border-radius:50%;background:radial-gradient(closest-side,rgba(6,2,20,.7),transparent)}
+  #mirror img{position:absolute;left:0;right:0;bottom:8px;margin:auto;height:min(76%,300px);opacity:0;transform-origin:50% 100%}
+  #mirror img[data-pose=lit],#mirror img[data-pose=throw]{height:min(94%,372px)}
+  #mirror img.on{opacity:1;animation:hop .34s cubic-bezier(.2,1.8,.5,1)}
+  #looks .panel{width:min(100%,400px);padding:16px 18px 18px;gap:10px}
+  #looks .panel .big{margin-top:10px}
+  #looks label,#dyename{font-size:14px;font-weight:800;color:var(--dim);text-align:left}
+  #called{width:100%;height:50px;padding:0 16px;border:0;border-radius:15px;background:#fffaf0;color:#3a2551;font-family:inherit;font-weight:900;font-size:20px;box-shadow:inset 0 3px 0 rgba(58,37,81,.18);
+    -webkit-user-select:text;user-select:text;touch-action:manipulation}
+  #called:focus{outline:3px solid var(--gold)}
+  #called::placeholder{color:#b9a6b4}
+  .picks{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between}
+  #heroes:empty,#looks [hidden]{display:none}
+  #dyes{display:grid;grid-template-columns:repeat(6,minmax(0,44px))}
+  .dye{width:100%;aspect-ratio:1/1;padding:0;border-radius:50%;background:radial-gradient(circle at 34% 28%,rgba(255,255,255,.75),transparent 42%),var(--c);box-shadow:0 4px 0 rgba(10,4,34,.55),inset 0 0 0 2px rgba(255,255,255,.35)}
+  .dye[aria-pressed=true]{box-shadow:0 0 0 3px #2b2058,0 0 0 6px var(--gold),0 6px 0 5px rgba(10,4,34,.4)}
+  .dye:active{transform:translateY(3px)}
 
   #heard{font-size:12px;color:var(--dim)}
   #heard:empty{display:none}
@@ -174,8 +203,8 @@
   .place::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(18,10,44,.25),rgba(18,10,44,.62))}
   .place>*{position:relative}
   .place h3{font-size:19px;font-weight:900;margin:0 4px 10px;text-shadow:0 2px 0 rgba(10,4,30,.8),0 0 10px rgba(10,4,30,.8)}
-  .place div.set{display:grid;grid-template-columns:repeat(6,1fr);gap:7px}
-  .lv{aspect-ratio:1/1.2;border-radius:14px;padding:0 0 8%;background:linear-gradient(180deg,#6a57b4,#4a3b88);box-shadow:0 5px 0 var(--lip),inset 0 2px 0 rgba(255,255,255,.3);
+  .place div.set{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+  .lv{aspect-ratio:1/1.02;border-radius:14px;padding:0 0 8%;background:linear-gradient(180deg,#6a57b4,#4a3b88);box-shadow:0 5px 0 var(--lip),inset 0 2px 0 rgba(255,255,255,.3);
     display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:21px;line-height:1;font-weight:900;text-shadow:0 2px 0 rgba(20,10,50,.6)}
   .lv:active{transform:translateY(4px);box-shadow:0 1px 0 var(--lip)}
   .lv span{display:flex}
@@ -305,16 +334,35 @@
     <img class="v c0" src="./assets/vault.webp" alt="">
     <img class="v h" src="./assets/vault-hurt.webp" alt="">
     <img class="v o" src="./assets/vault-open.webp" alt="">
-    <img class="f f0" src="./assets/flick-idle.webp" alt="">
-    <img class="f f1" src="./assets/flick-lit.webp" alt="">
-    <img class="f f2" src="./assets/flick-win.webp" alt="">
+    <img class="f f0" data-pose="idle" src="./assets/flick-idle.webp" alt="">
+    <img class="f f1" data-pose="lit" src="./assets/flick-lit.webp" alt="">
+    <img class="f f2" data-pose="win" src="./assets/flick-win.webp" alt="">
     <img class="d" src="./assets/vault-door.webp" alt="">
   </div>
   <div class="col">
     <div id="load"><i></i></div>
     <button class="big" data-act="play">Play</button>
-    <button class="plain" data-act="levels">Levels</button>
+    <div class="pair">
+      <button class="plain" data-act="levels">Levels</button>
+      <button class="plain" id="who" data-act="looks"><i></i><span></span></button>
+    </div>
     <div class="build"><span></span><button data-act="update">Force refresh</button></div>
+  </div>
+</div>
+
+<div class="sheet" id="looks">
+  <header>
+    <button class="icon" data-act="title" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h2>Your hero</h2>
+  </header>
+  <button id="mirror" data-act="pose" aria-label="Strike a pose"><img data-pose="idle" class="on" src="./assets/flick-idle.webp" alt=""><img data-pose="lit" src="./assets/flick-lit.webp" alt=""><img data-pose="win" src="./assets/flick-win.webp" alt=""><img data-pose="throw" src="./assets/flick-throw.webp" alt=""></button>
+  <div class="panel">
+    <label for="called">Name</label>
+    <input id="called" type="text" maxlength="12" placeholder="Flick" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done">
+    <div id="heroes" class="picks" role="group" aria-label="Hero"></div>
+    <p id="dyename">Colour</p>
+    <div id="dyes" class="picks" role="group" aria-label="Colour"></div>
+    <button class="big" data-act="title">Done</button>
   </div>
 </div>
 <script type="module" src="./src/main.js"></script>

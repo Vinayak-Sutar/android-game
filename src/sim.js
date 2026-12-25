@@ -191,7 +191,7 @@ export function createSim(level, pieces = [], { live = false } = {}) {
     busy: 0,                 // things on their way down this tick
     shade: new Uint8Array(W * H),
     stamp: new Uint8Array(W * H),
-    seed: 0x2f6e2b1 ^ (level.id * 7919),
+    seed: 0x2f6e2b1 ^ ((level.key ?? level.id) * 7919),
     tick: 0,
     state: 'run',            // run | won | lost
     wonAt: 0,
@@ -578,9 +578,11 @@ function moveEmbers(s) {
       const cx = e.x >> 8;
       const cy = Math.max(0, e.y >> 8);
       let hit = false;
-      for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx - 1; x <= cx + 1; x++) {
+      for (let y = cy - 2; y <= cy + 2; y++) for (let x = cx - 2; x <= cx + 2; x++) {
         if (x < 0 || y < 0 || x >= W || y >= H) continue;
         const i = y * W + x;
+        // Ice gives way a little further out, so one spark gets through a thin sheet.
+        if (mat[i] !== ICE && (Math.abs(x - cx) > 1 || Math.abs(y - cy) > 1)) continue;
         if (mat[i] === WATER) { mat[i] = STEAM; aux[i] = 60; s.events.push({ t: 'hiss', i }); s.doused += 5; return 'wet'; }
         if (mat[i] === ICE) { mat[i] = WATER; aux[i] = 0; hit = true; } else if (CATCH[mat[i]] && ignite(s, i)) hit = true;
       }

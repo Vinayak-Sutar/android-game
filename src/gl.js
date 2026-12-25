@@ -383,6 +383,32 @@ function tiled(name, unit = 9, wrap = gl.REPEAT) {
   return t;
 }
 
+/** Puts the sprites together on one sheet, in rows. */
+function pack() {
+  sheet ||= document.createElement('canvas');
+  sheet.width = 2048; sheet.height = 2048;       // also wipes it
+  const g = sheet.getContext('2d');
+  let x = 8; let y = 8; let row = 0;
+  for (const n of SPRITES) {
+    const i = pics[n];
+    if (x + i.width + 8 > sheet.width) { x = 8; y += row + 12; row = 0; }
+    g.drawImage(i, x, y);
+    where[n] = { on: 0, u0: x / 2048, v0: y / 2048, u1: (x + i.width) / 2048, v1: (y + i.height) / 2048, w: i.width, h: i.height };
+    x += i.width + 12; row = Math.max(row, i.height);
+  }
+  if (y + row > sheet.height) throw new Error('The pictures do not fit on their sheet.');
+  const { width: fw, height: fh } = pics.fx;
+  for (const [n, [fx, fy, w, h]] of Object.entries(FX)) where[n] = { on: 1, u0: fx / fw, v0: fy / fh, u1: (fx + w) / fw, v1: (fy + h) / fh, w, h };
+}
+
+/** The hero's pictures have changed. */
+export function redress() {
+  if (!gl) return;                               // not started yet: it packs what is there then
+  pack();
+  gl.deleteTexture(tex.sheet);
+  tex.sheet = tiled(sheet, 5, gl.CLAMP_TO_EDGE);
+}
+
 const built = {};                              // the walls of a place go to the chip when it is first seen
 const place = (id) => built[id] || (built[id] = { wall: tiled(`wall-${id}`), edge: tiled(`edge-${PLACES[id].edge}`) });
 
@@ -413,23 +439,7 @@ function start() {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pics[name]);
     gl.generateMipmap(gl.TEXTURE_2D);
   }
-  // The sprite sheet, packed in rows.
-  if (!sheet) {
-    sheet = document.createElement('canvas');
-    sheet.width = 2048; sheet.height = 2048;
-    const g = sheet.getContext('2d');
-    let x = 8; let y = 8; let row = 0;
-    for (const n of SPRITES) {
-      const i = pics[n];
-      if (x + i.width + 8 > sheet.width) { x = 8; y += row + 12; row = 0; }
-      g.drawImage(i, x, y);
-      where[n] = { on: 0, u0: x / 2048, v0: y / 2048, u1: (x + i.width) / 2048, v1: (y + i.height) / 2048, w: i.width, h: i.height };
-      x += i.width + 12; row = Math.max(row, i.height);
-    }
-    if (y + row > sheet.height) throw new Error('The pictures do not fit on their sheet.');
-    const { width: fw, height: fh } = pics.fx;
-    for (const [n, [fx, fy, w, h]] of Object.entries(FX)) where[n] = { on: 1, u0: fx / fw, v0: fy / fh, u1: (fx + w) / fw, v1: (fy + h) / fh, w, h };
-  }
+  if (!sheet) pack();
   tex.sheet = tiled(sheet, 5, gl.CLAMP_TO_EDGE);
   tex.fx = tiled('fx', 5, gl.CLAMP_TO_EDGE);
   air = createFluid(gl, program, VERT, quad);

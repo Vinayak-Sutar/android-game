@@ -3,7 +3,8 @@
 import { LEVELS } from './levels.js';
 import { createSim, step, fork, addPiece, pourStep, failReason, dropLive, tapGadget, fling, W, H } from './sim.js';
 import { PIECES, POWDER } from './materials.js';
-import { loadAll, urlOf } from './assets.js';
+import { loadAll, urlOf, HEROES } from './assets.js';
+import { wear, DYES } from './looks.js';
 import * as view from './view.js';
 import { setupInput } from './input.js';
 import { sfx, wake, rest as hushAll, burn, setMuted, soundState } from './audio.js';
@@ -18,8 +19,13 @@ const UNLOCK_ALL = true;    // for testing: every level is open. Set to false be
 // --- saved progress ------------------------------------------------------------
 
 // tries: lit per level, to see where testers get stuck. hints: pieces shown.
-const save = { stars: {}, open: 1, muted: false, tries: {}, hints: {} };
+const save = { stars: {}, open: 1, muted: false, tries: {}, hints: {}, look: { who: 'flick', dye: 'red', name: '' } };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE) || '{}')); } catch { /* start fresh */ }
+// Levels are saved under their key. `open` counts places in the order, which
+// changed when Flick's levels were mixed in: go on at the first one not won.
+if (!save.mixed) { save.open = LEVELS.find((l) => !save.stars[l.key])?.id ?? LEVELS.length; save.mixed = 1; }
+/** What the player calls him. */
+const called = () => save.look.name || HEROES[0].name;
 function keep() { try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch { /* private mode */ } }
 setMuted(save.muted);
 
@@ -142,7 +148,7 @@ function pour() {
 function buildTray() {
   if (!level.tray.length) {
     const p = document.createElement('p');
-    p.textContent = level.sparks ? 'Pull back anywhere, then let go to throw.' : 'Light Flick, then tap whatever glows.';
+    p.textContent = level.sparks ? 'Pull back anywhere, then let go to throw.' : `Light ${called()}, then tap whatever glows.`;
     $('tray').replaceChildren(p);
     return;
   }
@@ -198,6 +204,7 @@ function showHow() {
 
 /** What Flick says. look: the face he pulls, 'bad', 'idea' or 'blow'. */
 function tip(text, look = '') {
+  text = text.replace('{name}', called());
   const say = $('say');
   if ($('tip').textContent !== text) { say.classList.remove('hop'); void say.offsetWidth; say.classList.add('hop'); }
   $('tip').textContent = text;
@@ -207,8 +214,8 @@ function tip(text, look = '') {
 // --- flow -------------------------------------------------------------------------
 
 function show(id) {
-  document.body.classList.toggle('front', id === 'title' || id === 'levels');
-  for (const s of ['title', 'levels', 'pause', 'win', 'hint']) $(s).classList.toggle('on', s === id);
+  document.body.classList.toggle('front', id === 'title' || id === 'levels' || id === 'looks');
+  for (const s of ['title', 'levels', 'looks', 'pause', 'win', 'hint']) $(s).classList.toggle('on', s === id);
 }
 
 function calm() {
@@ -252,7 +259,7 @@ function light() {
   fresh();
   rebuild();
   mode = 'run';
-  save.tries[level.id] = (save.tries[level.id] || 0) + 1;
+  save.tries[level.key] = (save.tries[level.key] || 0) + 1;
   keep();
   sfx.start();
   sfx.tap();
@@ -296,7 +303,7 @@ function win() {
   const used = game.pieces.length + (level.moves ? moves : live.length);
   const stars = used <= level.par ? 3 : used <= level.par + (level.moves ? 2 : 1) ? 2 : 1;
   const word = level.moves ? 'move' : 'piece';
-  save.stars[level.id] = Math.max(save.stars[level.id] || 0, stars);
+  save.stars[level.key] = Math.max(save.stars[level.key] || 0, stars);
   save.open = Math.max(save.open, Math.min(LEVELS.length, level.id + 1));
   keep();
   const mine = sim;
@@ -317,7 +324,7 @@ const starRow = (n) => [1, 2, 3].map((k) => `<img src="${urlOf('star')}" alt="" 
 
 function levelList() {
   mode = 'title';
-  $('total').textContent = `${LEVELS.reduce((a, l) => a + (save.stars[l.id] || 0), 0)}/${LEVELS.length * 3}`;
+  $('total').textContent = `${LEVELS.reduce((a, l) => a + (save.stars[l.key] || 0), 0)}/${LEVELS.length * 3}`;
   $('places').replaceChildren(...view.WORLDS.map((w) => {
     const card = document.createElement('section');
     card.className = 'place';
@@ -325,7 +332,7 @@ function levelList() {
     card.innerHTML = `<h3>${w.name}</h3><div class="set"></div>`;
     for (const l of LEVELS.filter((q) => q.id >= w.from && q.id <= w.to)) {
       const b = document.createElement('button');
-      const n = save.stars[l.id] || 0;
+      const n = save.stars[l.key] || 0;
       const shut = !UNLOCK_ALL && l.id > save.open;
       b.className = `lv${n ? ' done' : l.id === save.open ? ' next' : ''}`;
       b.disabled = shut;
@@ -358,12 +365,62 @@ function playScene(k = 0) {
 
 function title() { mode = 'title'; paused = false; room('bank'); show('title'); checkBuild(); }
 
+// --- his name and looks ----------------------------------------------------------------
+
+function showName() {
+  document.querySelector('#who span').textContent = called();
+  $('who').classList.toggle('long', called().length > 8);
+}
+
+function showLook() {
+  showName();
+  $('called').value = save.look.name;
+  for (const b of $('dyes').children) b.setAttribute('aria-pressed', b.dataset.dye === save.look.dye);
+  for (const b of $('heroes').children) b.setAttribute('aria-pressed', b.dataset.who === save.look.who);
+  const dyes = !!HEROES.find((h) => h.id === save.look.who)?.dyes;
+  $('dyes').hidden = $('dyename').hidden = !dyes;
+}
+
+/** In front of the mirror: the next pose, or the one asked for. */
+function pose(name) {
+  const all = [...$('mirror').children];
+  const at = all.findIndex((i) => i.classList.contains('on'));
+  const to = name ? all.find((i) => i.dataset.pose === name) : all[(at + 1) % all.length];
+  for (const i of all) i.classList.toggle('on', i === to);
+}
+
+async function change(look) {
+  Object.assign(save.look, look);
+  keep();
+  showLook();
+  if (await wear(save.look)) pose('lit');
+}
+
+$('dyes').replaceChildren(...DYES.map((d) => {
+  const b = document.createElement('button');
+  b.className = 'dye';
+  b.dataset.dye = d.id;
+  b.style.setProperty('--c', d.show);
+  b.setAttribute('aria-label', d.name);
+  b.onclick = () => { wake(); sfx.tap(); change({ dye: d.id }); };
+  return b;
+}));
+$('called').addEventListener('input', () => {
+  save.look.name = $('called').value.replace(/\s+/g, ' ').trim().slice(0, 12);
+  keep();
+  showName();
+});
+$('called').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') $('called').blur(); });
+// The keyboard pushes the page up on iPhones and does not always put it back.
+$('called').addEventListener('blur', () => { $('called').value = save.look.name; window.scrollTo(0, 0); });
+showLook();
+
 // --- hints ---------------------------------------------------------------------------
 // The first is a nudge in words, and free. After that each video shows one more
 // piece of a setup that works. Bought hints stay bought.
 
 const steps = () => [...level.solution.map(([kind, x, y]) => ({ kind, x, y })), ...(level.moves || []).map((m, k) => ({ move: m, k }))];
-const shown = () => Math.min(save.hints[level.id] || 0, steps().length);
+const shown = () => Math.min(save.hints[level.key] || 0, steps().length);
 
 /** The bought steps that are not done yet. Things to do live say when. */
 function hintList() {
@@ -403,7 +460,7 @@ const acts = {
   nudge() { paused = false; show(null); tip(level.hint, 'idea'); },
   async piece() {
     if (!await rewarded()) return;
-    save.hints[level.id] = shown() + 1;
+    save.hints[level.key] = shown() + 1;
     keep();
     paused = false;
     show(null);
@@ -413,6 +470,8 @@ const acts = {
   play() { goFull(); load(save.open); },
   levels: levelList,
   title,
+  looks() { mode = 'title'; showLook(); pose('idle'); show('looks'); },
+  pose: () => pose(),
   resume() { paused = false; show(null); },
   /** Everything back in the tray. Retry leaves the pieces where they are. */
   reset() { input.drop(); game.pieces = []; paused = false; again(); },
@@ -575,7 +634,7 @@ function advance(dt) {
     hints: calmNow || mode === 'run' ? hintList() : [],
     aim: input.aim,
     // Until the first win: how to pull back and let go.
-    pullMe: calmNow && level.id === FIRST_THROW && !save.stars[level.id] && !input.aim && !hintList().length,
+    pullMe: calmNow && level.id === FIRST_THROW && !save.stars[level.key] && !input.aim && !hintList().length,
     hand: level.id <= 3,
     slowed: mode === 'run' && !paused && !!(input.ghost || input.aim),
     tapMe: calmNow && !g && !input.aim && !level.sparks && (game.pieces.length > 0 || !level.tray.length),
@@ -603,6 +662,8 @@ showSound();
 title();
 playScene();
 loadAll((n, all) => { $('load').firstElementChild.style.width = `${(100 * n) / all}%`; }).then(() => {
+  return save.look.dye === 'red' && save.look.who === 'flick' ? null : wear(save.look);
+}).then(() => {
   if (!view.setup()) throw new Error('This browser cannot draw the game (no WebGL 2).');
   document.body.classList.add('ready');
   fit();

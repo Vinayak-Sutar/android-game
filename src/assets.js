@@ -4,6 +4,10 @@
 
 import { STAMP } from './sfx-map.js';
 
+/** Who can be played. dyes: his colour can be changed. Pictures are named '<id>-<pose>'. */
+export const HEROES = [{ id: 'flick', name: 'Flick', dyes: true }];
+export const POSES = ['idle', 'lit', 'win', 'lost', 'aim', 'throw', 'point', 'worry', 'idea', 'blow'];
+
 export const SPRITES = [
   'vault', 'vault-hurt', 'vault-open', 'vault-door', 'coin1', 'coin2', 'coin3',
   'flick-idle', 'flick-lit', 'flick-win', 'flick-lost', 'flick-aim', 'flick-throw', 'flick-point', 'flick-worry', 'flick-idea',

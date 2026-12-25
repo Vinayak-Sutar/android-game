@@ -24,7 +24,16 @@ function end(b, x, y, dir = 1, hp = 110) {
   b.vault(at(15, 24), y - 22, 24, 22, hp);
 }
 
-export const LEVELS = [
+/** A vault walled in on the floor y, its face at x. The only way in is a cord
+ *  that shows at the face, at height `at`, and runs through the rock. */
+function sealed(b, x, y, at = y - 3, hp = 110) {
+  b.rect(STONE, x, y - 34, 120 - x, 40);
+  b.rect(POWDER, x + 6, y - 11, 8, 11);
+  b.vault(x + 14, y - 22, 24, 22, hp);
+  if (at === y - 3) b.fuse([x, at], [x + 5, at]); else b.fuse([x, at], [x + 3, at], [x + 3, y - 3], [x + 5, y - 3]);
+}
+
+const ALL = [
   {
     name: 'Mind the gap',
     tip: 'Something is missing in the middle. Drag it in, then tap me!',
@@ -554,7 +563,7 @@ export const LEVELS = [
   // ---- The clock tower: Flick himself goes flying. ----
   {
     name: 'Flick!',
-    tip: 'My name is Flick. So: pull me back, and let go!',
+    tip: 'My name is {name}. So: pull me back, and let go!',
     hint: 'Pull down and to the left. The further you pull, the further the spark flies.',
     match: [16, 98],
     tray: [],
@@ -643,7 +652,209 @@ export const LEVELS = [
       b.rect(STONE, 72, 174, 14, 6); b.rect(STONE, 86, 110, 34, 70); b.rect(POWDER, 86, 96, 8, 14); b.vault(94, 86, 24, 24, 110);
     },
   },
+  // ---- More of Flick, all over the game. ORDER below says where each one goes. ----
+  {
+    name: 'Cold storage',
+    tip: 'So much powder, and all of it up there. Rude.',
+    hint: 'Fire at the powder is wasted up there. Throw the first spark at the ice.',
+    match: [14, 110],
+    tray: [],
+    sparks: 3,
+    solution: [],
+    moves: [[50, 'throw', 370, -540], [260, 'throw', 250, -100]],
+    draw(b) {
+      b.rect(STONE, 0, 116, 28, 64); b.rect(STONE, 28, 150, 92, 30);
+      b.rect(IRON, 42, 38, 3, 30); b.rect(IRON, 68, 38, 3, 30); b.rect(ICE, 45, 66, 23, 2); b.rect(POWDER, 45, 52, 23, 14);
+      b.rect(STONE, 38, 138, 3, 12); b.vault(62, 128, 24, 22, 100);
+    },
+  },
+  {
+    name: 'Slick',
+    tip: 'I am not a swimmer. But some things float.',
+    hint: 'Pour the oil on the water first. Then throw a spark at the oil.',
+    match: [14, 82],
+    tray: ['oil'],
+    sparks: 3,
+    solution: [['oil', 42, 108]],
+    moves: [[50, 'throw', 250, -200]],
+    draw(b) {
+      b.rect(STONE, 0, 88, 26, 92); b.rect(STONE, 26, 142, 94, 38); b.rect(WATER, 26, 120, 56, 22);
+      sealed(b, 82, 120, 117); b.rect(STONE, 82, 120, 38, 30); b.rect(STONE, 66, 86, 5, 30); b.rect(STONE, 66, 86, 20, 5);
+    },
+  },
+  {
+    name: 'Thin air',
+    tip: 'Nothing to hit up there. Nothing at all. Yet.',
+    hint: 'Light me with a tap, open the gas and let it gather under the roof. Then throw high.',
+    match: [14, 118],
+    tray: [],
+    sparks: 3,
+    solution: [],
+    moves: [[30, 'tap', 0], [230, 'throw', 250, -640]],
+    draw(b) {
+      b.rect(STONE, 0, 124, 30, 56); b.rect(STONE, 30, 150, 90, 30); b.rect(STONE, 28, 54, 56, 5); b.rect(STONE, 28, 59, 3, 9);
+      sealed(b, 82, 104, 61); b.rect(STONE, 82, 54, 38, 20); b.fuse([82, 61], [85, 61], [85, 101], [87, 101]);
+      b.valve(58, 142, GAS, 420, 2);
+    },
+  },
+  {
+    name: 'Bottle',
+    tip: 'Nice bottle. Shame if something happened to it.',
+    hint: 'The oil has to come down. Hit the powder beside the glass, not the oil.',
+    match: [14, 50],
+    tray: [],
+    sparks: 3,
+    solution: [],
+    moves: [[50, 'throw', 172, -90]],
+    draw(b) {
+      b.rect(STONE, 0, 56, 26, 124); b.rect(STONE, 26, 136, 94, 44); b.rect(EMPTY, 46, 136, 36, 6);
+      b.rect(IRON, 58, 56, 3, 25); b.rect(IRON, 78, 56, 3, 25); b.rect(GLASS, 58, 81, 23, 3); b.rect(OIL, 61, 68, 17, 13);
+      b.rect(STONE, 38, 91, 20, 3); b.rect(POWDER, 42, 84, 14, 7);
+      sealed(b, 82, 142); b.rect(STONE, 72, 129, 10, 5);
+    },
+  },
+  {
+    name: 'Skylight',
+    tip: 'Glass roof. I only tickle glass.',
+    hint: 'The weight can break it. Cut its cord, then throw the next spark in through the hole.',
+    match: [14, 70],
+    tray: [],
+    sparks: 3,
+    solution: [],
+    moves: [[50, 'throw', 330, -520], [240, 'throw', 325, -100]],
+    draw(b) {
+      b.rect(STONE, 0, 76, 26, 104); b.rect(STONE, 26, 140, 94, 40);
+      b.rect(STONE, 56, 6, 30, 5); b.fuse([70, 11], [70, 40]); b.block(HEAVY, 64, 41, 14, 10, true);
+      b.rect(STONE, 50, 98, 5, 42); b.rect(GLASS, 55, 98, 33, 3); b.rect(STONE, 88, 98, 32, 6);
+      b.rect(STONE, 81, 130, 3, 10); b.rect(POWDER, 84, 129, 8, 11); b.vault(92, 118, 24, 22, 110);
+    },
+  },
+  {
+    name: 'Both ways',
+    tip: 'One in front of me, one behind me. I can turn round, you know.',
+    hint: 'Pull to the right to throw to the left. One spark for each side.',
+    match: [60, 78],
+    tray: [],
+    sparks: 3,
+    solution: [],
+    moves: [[50, 'throw', 100, -300], [90, 'throw', -100, -300]],
+    draw(b) {
+      b.rect(STONE, 0, 132, 120, 48); b.rect(STONE, 48, 84, 24, 48);
+      b.rect(STONE, 79, 120, 3, 12); b.rect(POWDER, 82, 121, 11, 11); b.vault(93, 110, 24, 22, 110);
+      b.rect(STONE, 38, 120, 3, 12); b.rect(POWDER, 27, 121, 11, 11); b.vault(3, 110, 24, 22, 110);
+    },
+  },
+  {
+    name: 'Doorstop',
+    tip: 'Put it down gently, they said. Since when are we gentle?',
+    hint: 'Light me first. Then drop the weight from high above the glass, and throw through the gate.',
+    match: [14, 78],
+    tray: ['weight'],
+    sparks: 3,
+    solution: [],
+    moves: [[40, 'drop', 'weight', 54, 60], [170, 'throw', 440, -100]],
+    draw(b) {
+      b.rect(STONE, 0, 84, 26, 96); b.rect(STONE, 26, 140, 94, 40);
+      b.rect(STONE, 40, 104, 4, 36); b.rect(STONE, 64, 104, 4, 36); b.rect(GLASS, 44, 112, 20, 3);
+      b.plate(45, 140, 18, [84, 100, 3, 24]); b.rect(STONE, 82, 60, 38, 40); b.rect(STONE, 84, 124, 36, 16);
+      b.rect(POWDER, 87, 120, 9, 4); b.rect(POWDER, 90, 112, 6, 8); b.vault(96, 102, 22, 22, 90);
+    },
+  },
+  {
+    name: 'Warm handle',
+    tip: 'No way in for me. But who says I have to go in?',
+    hint: 'Copper carries heat through a wall. Iron does not care.',
+    match: [14, 60],
+    tray: [],
+    sparks: 2,
+    solution: [],
+    moves: [[50, 'throw', 300, 0]],
+    draw(b) {
+      b.rect(STONE, 0, 66, 26, 114); b.rect(STONE, 26, 150, 94, 30); b.rect(STONE, 82, 60, 38, 90);
+      b.rect(IRON, 56, 76, 32, 4); b.rect(IRON, 56, 70, 4, 6);
+      b.rect(WATER, 26, 138, 56, 12); b.rect(COPPER, 48, 126, 44, 4); b.rect(COPPER, 48, 122, 4, 4);
+      b.rect(POWDER, 88, 115, 8, 11); b.vault(96, 104, 22, 22, 100);
+    },
+  },
+  {
+    name: 'Three strings',
+    tip: 'One spark. Three cords. No pressure.',
+    hint: 'Start at the vault and follow its cord back with your finger.',
+    match: [12, 96],
+    tray: [],
+    sparks: 1,
+    solution: [],
+    moves: [[50, 'throw', 170, -120]],
+    draw(b) {
+      b.rect(STONE, 0, 102, 22, 78); b.rect(STONE, 50, 0, 70, 180); b.rect(STONE, 22, 174, 28, 6);
+      for (const y of [60, 102, 144]) b.rect(STONE, 42, y + 3, 8, 4);
+      b.fuse([44, 60], [60, 60], [60, 30], [106, 30], [106, 38]);
+      b.fuse([44, 102], [58, 102], [58, 78], [76, 78], [76, 64]);
+      b.fuse([44, 144], [66, 144], [66, 120], [110, 120], [110, 94], [89, 94], [89, 69]);
+      b.rect(POWDER, 86, 58, 8, 11); b.vault(94, 47, 24, 22, 110);
+    },
+  },
+  {
+    name: 'Served',
+    tip: 'That order is going to the wrong table. Waiter!',
+    hint: 'Light me and tip the tray to the right before you melt the ice. Then light the oil by the vault.',
+    match: [14, 100],
+    tray: [],
+    sparks: 3,
+    solution: [],
+    moves: [[40, 'tap', 0], [60, 'throw', 370, -540], [320, 'throw', 230, -100]],
+    draw(b) {
+      b.rect(STONE, 0, 106, 26, 74); b.rect(STONE, 26, 150, 94, 30);
+      b.rect(IRON, 42, 40, 3, 18); b.rect(IRON, 68, 40, 3, 18); b.rect(ICE, 45, 56, 23, 2); b.rect(OIL, 45, 49, 23, 7);
+      b.tilt(54, 88, 13, -1); b.rect(STONE, 52, 132, 4, 18); sealed(b, 82, 150); b.rect(STONE, 73, 136, 9, 5);
+    },
+  },
+  {
+    name: 'High dive',
+    tip: 'Down there? All the way? Fine. Watch this.',
+    hint: 'Throw hard at the far wall. The spark does the rest on its way down.',
+    match: [14, 24],
+    tray: [],
+    sparks: 3,
+    solution: [],
+    moves: [[50, 'throw', 500, -200]],
+    draw(b) {
+      b.rect(STONE, 0, 30, 24, 6); b.rect(STONE, 0, 60, 84, 6); b.rect(STONE, 112, 0, 8, 180); b.rect(STONE, 34, 104, 78, 6);
+      b.rect(STONE, 0, 160, 112, 20); b.fuse([34, 102], [50, 102]); b.fuse([32, 102], [32, 158], [36, 158]); end(b, 36, 160);
+    },
+  },
+  {
+    name: 'High tide',
+    tip: 'That cord is out of my reach. For now.',
+    hint: 'Do not light the oil yet. First melt the ice, and let the water lift it.',
+    match: [14, 104],
+    tray: [],
+    sparks: 3,
+    solution: [],
+    moves: [[50, 'throw', 370, -540], [520, 'throw', 258, -158]],
+    draw(b) {
+      b.rect(STONE, 0, 110, 26, 70); b.rect(STONE, 26, 126, 30, 54); b.rect(STONE, 56, 156, 64, 24);
+      b.rect(IRON, 42, 34, 3, 28); b.rect(IRON, 68, 34, 3, 28); b.rect(ICE, 45, 60, 23, 2); b.rect(WATER, 45, 40, 23, 20);
+      b.rect(OIL, 56, 153, 26, 3); sealed(b, 82, 156, 136); b.rect(STONE, 70, 122, 12, 9);
+    },
+  },
 ];
+
+/**
+ * The order they are played in, by their place in the list above. A level keeps
+ * that number as its `key` for good: stars and hints are saved under it, and
+ * chance in its world is drawn from it, so moving a level changes nothing in it.
+ * Flick throws in 17 of them, at least twice in every place.
+ */
+const ORDER = [
+  1, 2, 31, 3, 4, 47, 5, 6,
+  7, 8, 37, 9, 10, 32, 11, 12,
+  13, 14, 44, 15, 16, 38, 17, 18,
+  19, 20, 40, 21, 22, 41, 23, 24,
+  25, 26, 39, 27, 28, 34, 29, 30,
+  45, 33, 42, 35, 46, 43, 48, 36,
+];
+export const LEVELS = ORDER.map((key) => Object.assign(ALL[key - 1], { key }));
 LEVELS.forEach((l, k) => {
   l.id = k + 1;
   if (l.moves) l.par = l.solution.length + l.moves.length;    // three stars: no move wasted
