@@ -17,6 +17,9 @@ export const MATCH_AT = 40;         // ticks between the tap and the flame
 const MATCH_UNTIL = 130;
 const TIME_LIMIT = 60 * 30;
 const MAX_FLY = 2600;
+const LIVE_LIMIT = 60 * 80;         // levels with something to do while it burns
+const PUFF = 24;                    // ticks a bellows blows
+const REST = 16;                    // ticks before it can blow again
 
 // Chance out of 256, each tick, that heat next to a material sets it off.
 const CATCH = new Uint8Array(KINDS);
@@ -49,6 +52,19 @@ function isqrt(n) {
   return r;
 }
 
+/** The cells of a tray leaning down towards `side`. */
+export function tiltCells(g, side) {
+  const out = [];
+  for (let k = -g.half; k <= g.half; k++) {
+    for (let q = 0; q < 3; q++) {
+      const y = g.y + q + Math.round((k * side) / 2);
+      const x = g.x + k;
+      if (x >= 0 && x < W && y >= 0 && y < H) out.push(y * W + x);
+    }
+  }
+  return out;
+}
+
 /** Draws a level's own scenery into a fresh grid. */
 export function buildLevel(level) {
   const mat = new Uint8Array(W * H);
@@ -57,6 +73,7 @@ export function buildLevel(level) {
   const vaults = [];
   const plates = [];
   const blocks = [];
+  const gads = [];
   const put = (m, x, y, a = 0, o = 0) => {
     if (x < 0 || y < 0 || x >= W || y >= H) return;
     mat[y * W + x] = m; aux[y * W + x] = a; own[y * W + x] = o;
@@ -98,9 +115,26 @@ export function buildLevel(level) {
     for (let j = 0; j < 2; j++) for (let i = 0; i < w; i++) put(PLATE, x + i, y + j, id);
     for (let j = 0; j < gate[3]; j++) for (let i = 0; i < gate[2]; i++) put(GATE, gate[0] + i, gate[1] + j, id);
   };
+  // --- things to tap while it burns ---
+  /** A tap in a pipe. (x, y) is the middle of its mouth; gas pipes point up. */
+  b.valve = (x, y, m, left, rate = 2) => {
+    const up = m === GAS;
+    for (let j = 0; j < 6; j++) for (let i = -4; i <= 4; i++) put(IRON, x + i, up ? y + 1 + j : y - 1 - j);
+    gads.push({ type: 'valve', x, y, mat: m, left, full: left, rate, up, on: false, t: 0 });
+  };
+  /** Bellows with the nozzle at (x, y), blowing left (-1) or right (1). */
+  b.bellows = (x, y, dir, reach = 36, tall = 13) => { gads.push({ type: 'bellows', x, y, dir, reach, tall, on: false, t: 0 }); };
+  /** A tray on a hinge at (x, y): sends whatever lands on it down one side, or the other. */
+  b.tilt = (x, y, half = 13, side = 1) => {
+    const g = { type: 'tilt', x, y, half, side, on: false, t: 0 };
+    for (const i of tiltCells(g, side)) mat[i] = IRON;
+    gads.push(g);
+  };
   level.draw(b);
-  return { mat, aux, own, vaults, plates, blocks };
+  return { mat, aux, own, vaults, plates, blocks, gads };
 }
+
+const isEmpty = (m) => m === EMPTY;
 
 /**
  * The cells a piece would fill here, or null if it does not fit. Forgiving on
@@ -108,8 +142,8 @@ export function buildLevel(level) {
  * space around its centre. It never reaches through a wall, because only
  * cells joined to the centre count.
  */
-export function pieceCells(mat, level, kind, cx, cy) {
-  if (cx < 0 || cy < 0 || cx >= W || cy >= H || mat[cy * W + cx] !== EMPTY) return null;
+export function pieceCells(mat, level, kind, cx, cy, free = isEmpty) {
+  if (cx < 0 || cy < 0 || cx >= W || cy >= H || !free(mat[cy * W + cx])) return null;
   const want = new Set();
   let total = 0;
   let banned = false;
@@ -119,7 +153,7 @@ export function pieceCells(mat, level, kind, cx, cy) {
     for (const z of level.nogo || []) {
       if (x >= z[0] && y >= z[1] && x < z[0] + z[2] && y < z[1] + z[3]) banned = true;
     }
-    if (mat[y * W + x] === EMPTY) want.add(y * W + x);
+    if (free(mat[y * W + x])) want.add(y * W + x);
   });
   const c = cy * W + cx;
   if (banned || !want.has(c)) return null;
@@ -144,9 +178,13 @@ export function pieceCells(mat, level, kind, cx, cy) {
  * the caller to pour with pourStep().
  */
 export function createSim(level, pieces = [], { live = false } = {}) {
-  const { mat, aux, own, vaults, plates, blocks } = buildLevel(level);
+  const { mat, aux, own, vaults, plates, blocks, gads } = buildLevel(level);
   const s = {
     level, mat, aux, own, vaults, plates, blocks,
+    gads,                    // valves, bellows and trays, in the order the level made them
+    embers: [],              // sparks Flick has thrown: x, y, vx, vy in 256ths of a cell
+    sparks: level.sparks || 0,
+    limit: gads.length || level.sparks || level.live ? LIVE_LIMIT : TIME_LIMIT,
     soak: null,              // when each cord cell will be dry again
     bodies: null,            // everything rigid that can fall, gathered when the run starts
     slow: mat.includes(SALT) || plates.length > 0 || blocks.length > 0 || pieces.some((p) => p.kind === 'salt'),
@@ -210,7 +248,7 @@ export function addPiece(s, p, id) {
 
 /** A copy to try a piece in, or to light, without touching the original. Not for one mid-run. */
 export function fork(s) {
-  return { ...s, vaults: s.vaults.map((v) => ({ ...v })), plates: s.plates.map((v) => ({ ...v })), stamp: s.stamp.slice(), mat: s.mat.slice(), aux: s.aux.slice(), shade: s.shade.slice(), own: s.own.slice(), box: s.box.slice(), solid: s.solid && s.solid.slice(), events: [] };
+  return { ...s, vaults: s.vaults.map((v) => ({ ...v })), plates: s.plates.map((v) => ({ ...v })), gads: s.gads.map((v) => ({ ...v })), embers: s.embers.map((v) => ({ ...v })), stamp: s.stamp.slice(), mat: s.mat.slice(), aux: s.aux.slice(), shade: s.shade.slice(), own: s.own.slice(), box: s.box.slice(), solid: s.solid && s.solid.slice(), events: [] };
 }
 
 function pourSwap(s, a, b) {
@@ -410,7 +448,174 @@ function swap(s, a, b) {
   stamp[a] = stamp[b] = s.tick & 255;
 }
 
-const gasAt = (m) => m === EMPTY || m === FIRE || m === STEAM || m === SMOKE || m === GAS;
+export const gasAt = (m) => m === EMPTY || m === FIRE || m === STEAM || m === SMOKE || m === GAS;
+
+// --- what the player does while it burns ----------------------------------------------
+
+/** Lets a piece go into the burning world. False if it does not fit there. */
+export function dropLive(s, p, id) {
+  const cells = pieceCells(s.mat, s.level, p.kind, p.x, p.y, gasAt);
+  if (!cells) return false;
+  const loose = !!PIECES[p.kind].r;
+  const { mat } = PIECES[p.kind];
+  for (const i of cells) { s.mat[i] = mat; s.aux[i] = 0; s.own[i] = loose ? 0 : id; }
+  if (!loose && s.bodies) s.bodies.push({ id, mat, hang: false, cells: cells.slice().sort((a, b) => b - a), v: 0, fell: 0 });
+  if (p.kind === 'salt') s.slow = true;
+  return true;
+}
+
+/** A tap on gadget number k. */
+export function tapGadget(s, k) {
+  const g = s.gads[k];
+  if (!g) return false;
+  if (g.type === 'valve') {
+    if (!g.left) return false;
+    g.on = !g.on; g.t = s.tick;
+  } else if (g.type === 'bellows') {
+    if (g.on || s.tick < g.t) return false;
+    g.on = true; g.t = s.tick + PUFF;
+  } else {
+    const now = tiltCells(g, g.side);
+    const next = tiltCells(g, -g.side);
+    const keep = new Set(next);
+    const gap = now.filter((i) => !keep.has(i));
+    for (const i of gap) { s.mat[i] = EMPTY; s.aux[i] = 0; }
+    for (const i of next) {
+      const m = s.mat[i];
+      if (m === IRON) continue;
+      if (!gasAt(m) && !LOOSE[m] && m !== GOLD && m !== SCRAP) continue;      // a wall is in the way there
+      if (!gasAt(m)) {                                                     // what lay there is flung to the other side
+        const j = gap.find((q) => s.mat[q] === EMPTY);
+        if (j !== undefined) { s.mat[j] = m; s.aux[j] = s.aux[i]; s.shade[j] = s.shade[i]; }
+      }
+      s.mat[i] = IRON; s.aux[i] = 0;
+    }
+    g.side = -g.side; g.t = s.tick;
+  }
+  s.events.push({ t: g.type, x: g.x, y: g.y, on: g.on, dir: g.dir || g.side, k });
+  return true;
+}
+
+/** One thing the player did, as levels.js writes it: [tick, 'drop', kind, x, y], [tick, 'tap', k] or [tick, 'throw', vx, vy]. */
+export function doMove(s, [, what, a, b, c], id = 99) {
+  if (what === 'drop') return dropLive(s, { kind: a, x: b, y: c }, id);
+  return what === 'tap' ? tapGadget(s, a) : fling(s, a, b);
+}
+
+/** Flick throws a spark. Speeds are whole 256ths of a cell a tick. */
+export function fling(s, vx, vy) {
+  if (s.sparks <= 0 || s.state !== 'run') return false;
+  s.sparks--;
+  const [x, y] = s.level.match;
+  s.embers.push({ x: (x << 8) + 128, y: (y << 8) - 1500, vx: vx | 0, vy: vy | 0, bounced: 0, rest: 0 });
+  s.events.push({ t: 'fling', x, y: y - 6 });
+  return true;
+}
+
+function runGadgets(s) {
+  for (const g of s.gads) {
+    if (!g.on) continue;
+    if (g.type === 'valve') {
+      for (let n = 0; n < g.rate && g.left > 0; n++) {
+        const i = g.y * W + g.x + (rnd(s) % 7) - 3;
+        if (!gasAt(s.mat[i]) || (g.mat === GAS && s.mat[i] === GAS)) continue;
+        s.mat[i] = g.mat; s.aux[i] = 0; g.left--; s.busy++;
+      }
+      if (!g.left) { g.on = false; s.events.push({ t: 'dry', x: g.x, y: g.y }); }
+    } else if (s.tick >= g.t) { g.on = false; g.t = s.tick + REST; } else blow(s, g);
+  }
+}
+
+/** Air from a bellows carries flames, gas, smoke and sparks along with it. */
+function blow(s, g) {
+  const { mat, aux, stamp } = s;
+  const now = s.tick & 255;
+  for (let y = Math.max(1, g.y - (g.tall >> 1)); y <= Math.min(H - 2, g.y + (g.tall >> 1)); y++) {
+    // How far the air gets along this row before something solid stops it.
+    let far = 0;
+    while (far < g.reach) {
+      const x = g.x + g.dir * (far + 1);
+      if (x < 0 || x >= W) break;
+      const m = mat[y * W + x];
+      if (!gasAt(m) && m !== FUSE && m !== OIL && m !== WOOD) break;
+      far++;
+    }
+    for (let k = far; k >= 0; k--) {
+      const x = g.x + g.dir * k;
+      if (x < 1 || x >= W - 1) continue;
+      let i = y * W + x;
+      const m = mat[i];
+      const ahead = i + g.dir;
+      if (aux[i] && (m === WOOD || m === FUSE || m === OIL || m === SALT || m === COPPER)) {
+        // A gust tears the flame off sideways.
+        if (mat[ahead] === EMPTY && (rnd(s) & 1)) { mat[ahead] = FIRE; aux[ahead] = 14 + (rnd(s) & 7); stamp[ahead] = now; }
+        continue;
+      }
+      if (m !== FIRE && m !== GAS && m !== SMOKE && m !== STEAM) continue;
+      for (let q = 0; q < 3; q++) {
+        const j = i + g.dir;
+        const nx = j % W;
+        if (nx < 1 || nx >= W - 1 || (mat[j] !== EMPTY && !(m === FIRE && mat[j] === SMOKE))) break;
+        swap(s, i, j); i = j;
+      }
+      if (mat[i] !== FIRE) continue;
+      s.heat++;
+      warmAround(s, i, i % W);
+      if (mat[i] === FIRE && (rnd(s) & 1) && --aux[i] <= 1) { mat[i] = SMOKE; aux[i] = 20; }
+    }
+  }
+  const inside = (cx, cy) => Math.abs(cy - g.y) <= g.tall >> 1 && (cx - g.x) * g.dir >= -2 && (cx - g.x) * g.dir <= g.reach;
+  for (let k = 0; k < s.fly; k++) if (inside(s.fx[k] >> 8, s.fy[k] >> 8)) s.fvx[k] += g.dir * 40;
+  for (const e of s.embers) if (!e.rest && inside(e.x >> 8, e.y >> 8)) { e.vx += g.dir * 80; e.vy -= 30; }
+}
+
+/** Thrown sparks: they arc, bounce off walls, and set light to what burns. */
+function moveEmbers(s) {
+  const { mat, aux } = s;
+  s.embers = s.embers.filter((e) => {
+    s.heat++;
+    const touch = () => {
+      const cx = e.x >> 8;
+      const cy = Math.max(0, e.y >> 8);
+      let hit = false;
+      for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx - 1; x <= cx + 1; x++) {
+        if (x < 0 || y < 0 || x >= W || y >= H) continue;
+        const i = y * W + x;
+        if (mat[i] === WATER) { mat[i] = STEAM; aux[i] = 60; s.events.push({ t: 'hiss', i }); s.doused += 5; return 'wet'; }
+        if (mat[i] === ICE) { mat[i] = WATER; aux[i] = 0; hit = true; } else if (CATCH[mat[i]] && ignite(s, i)) hit = true;
+      }
+      return hit;
+    };
+    if (e.rest) {                                   // lying there, glowing out
+      if (!gasAt(mat[Math.min(H - 1, (e.y >> 8) + 1) * W + (e.x >> 8)])) { if (touch() === 'wet') return false; } else { e.rest = 0; return true; }
+      s.lastHot = Math.max(0, Math.min(H - 1, e.y >> 8)) * W + (e.x >> 8);
+      return --e.rest > 0;
+    }
+    e.vy = Math.min(900, e.vy + 14);
+    const n = (Math.max(Math.abs(e.vx), Math.abs(e.vy)) >> 7) + 1;
+    for (let q = 0; q < n; q++) {
+      const nx = e.x + ((e.vx / n) | 0);
+      const ny = e.y + ((e.vy / n) | 0);
+      if (ny >= H << 8) return false;
+      if (nx < 0 || nx >= W << 8) { e.vx = -(e.vx >> 1); continue; }
+      const cx = nx >> 8;
+      const cy = Math.max(0, ny >> 8);
+      const m = mat[cy * W + cx];
+      if (m === GAS) ignite(s, cy * W + cx);
+      if (gasAt(mat[cy * W + cx])) { e.x = nx; e.y = ny; continue; }
+      const t = touch();
+      s.lastHot = cy * W + cx;
+      if (t) { s.events.push({ t: 'land', x: cx, y: cy }); return false; }
+      // Nothing here burns: bounce, a little lower each time.
+      const side = (e.y >> 8) >= 0 && !gasAt(mat[Math.min(H - 1, e.y >> 8) * W + cx]);
+      if (side) e.vx = -((e.vx * 9) >> 4); else { e.vy = -((e.vy * 9) >> 4); e.vx = (e.vx * 13) >> 4; }
+      s.events.push({ t: 'bounce', x: cx, y: cy });
+      if (++e.bounced > 4 || Math.abs(e.vx) + Math.abs(e.vy) < 90) { e.rest = 50; e.vx = e.vy = 0; }
+      break;
+    }
+    return true;
+  });
+}
 
 function throwCell(s, i, vx, vy) {
   if (s.fly >= MAX_FLY) return false;
@@ -743,7 +948,7 @@ export function step(s) {
   // The match: a steady little flame for a second and a half.
   const mt = s.level.match;
   if (s.tick === MATCH_AT) s.events.push({ t: 'match' });
-  if (s.tick >= MATCH_AT && s.tick < MATCH_UNTIL) {
+  if (s.tick >= MATCH_AT && s.tick < MATCH_UNTIL && !s.level.sparks) {
     s.heat++;
     for (let y = mt[1] - 1; y <= mt[1] + 1; y++) {
       for (let x = mt[0] - 1; x <= mt[0] + 1; x++) {
@@ -755,6 +960,9 @@ export function step(s) {
   for (const e of s.level.drips || []) {
     if (s.tick % e.every === 0 && gasAt(mat[e.y * W + e.x])) { mat[e.y * W + e.x] = e.mat; aux[e.y * W + e.x] = 0; }
   }
+
+  if (s.gads.length) runGadgets(s);
+  if (s.embers.length) moveEmbers(s);
 
   const ltr = s.tick & 1;
   for (let y = H - 1; y >= 0; y--) {
@@ -861,8 +1069,8 @@ export function step(s) {
       s.events.push({ t: 'won' });
     } else {
       // Water still on its way to firesalt or a plate is not the end yet.
-      s.quiet = s.heat || s.tick < MATCH_UNTIL || (s.slow && s.busy > 1) ? 0 : s.quiet + 1;
-      if (s.quiet > (s.slow ? 50 : 20) || s.tick > TIME_LIMIT) {
+      s.quiet = s.heat || s.sparks > 0 || s.tick < MATCH_UNTIL || (s.slow && s.busy > 1) ? 0 : s.quiet + 1;
+      if (s.quiet > (s.slow ? 50 : 20) || s.tick > s.limit) {
         s.state = 'lost';
         s.events.push({ t: 'lost' });
       }
@@ -877,6 +1085,7 @@ export function step(s) {
 
 /** Why it fizzled, in words a player can use. */
 export function failReason(s) {
+  if (s.level.sparks && s.hurt === 0) return 'Out of sparks. Aim, breathe, throw.';
   if (s.hurt > 0) return 'The vault held. It needs a bigger blast.';
   if (s.doused > 12) return 'Water put the fire out.';
   return 'The fire died here.';

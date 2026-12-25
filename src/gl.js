@@ -2,12 +2,14 @@
 //
 // The simulation is 120 x 180 cells. Here each cell is only a sample: the
 // shader blends every 3 x 3 of them into smooth shapes, fills those with
-// painted textures, lights their edges, and turns heat into flames.
+// painted textures, lights their edges, and turns heat into flames. Smoke, gas,
+// flames and the skin of the liquids come from fluid.js.
 //
 // Pictures (the vaults, Flick, coins) are drawn before and after it as sprites
 // from one sheet that is put together when the game starts.
 
-import { W, H } from './sim.js';
+import { W, H, tiltCells } from './sim.js';
+import { createFluid } from './fluid.js';
 import {
   EMPTY, FIRE, STEAM, SMOKE, OIL, WATER, POWDER, WOOD, FUSE, GOLD, VAULT, GAS, SALT, COPPER, HEAVY, PLATE,
 } from './materials.js';
@@ -22,7 +24,9 @@ in vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }`;
 const WORLD = `#version 300 es
 precision highp float;
 precision highp int;
-uniform sampler2D uGrid, uField, uLight, uRock, uMats, uMats2;
+uniform sampler2D uGrid, uField, uLight, uRock, uMats, uMats2, uDye, uSkin;
+uniform float uFluid;                          // 1 when the fluid runs, 0 for the simple smoke
+uniform int uWall;                             // how this place builds its walls
 uniform vec2 uOrg, uRes;
 uniform float uPer, uTime;
 uniform vec3 uTint;
@@ -47,26 +51,117 @@ vec3 metal(vec2 p, vec2 quarter, float size){
 }
 vec4 field(vec2 p){ return texture(uField, p / SIZE); }
 
+/* Blocks laid in rows. x: 0 in a joint, 1 on a block. y: lean of its edge, up to
+   the light or away. z: a number of its own for every block. */
+vec3 laid(vec2 p, vec2 size, float shift, float gap){
+  float row = floor(p.y / size.y);
+  vec2 q = vec2(p.x + shift * size.x * mod(row, 2.), p.y);
+  vec2 id = floor(q / size), f = q - id * size, r = size - f;
+  float k = min(min(f.x, f.y), min(r.x, r.y));
+  float lit = max(1. - f.y / (gap * 3.), 1. - f.x / (gap * 3.)), dim = max(1. - r.y / (gap * 3.), 1. - r.x / (gap * 3.));
+  return vec3(smoothstep(gap * .35, gap, k), clamp(lit, 0., 1.) - clamp(dim, 0., 1.), hash(id + 3.7));
+}
+
+/* The painted face of one block: a patch of the rock, far enough in that a
+   block shows brushwork and not a whole cobble. */
+vec3 patch_(vec2 p, float id, float size){
+  vec2 uv = p / size + vec2(fract(id * 7.13), fract(id * 3.71));
+  return textureGrad(uRock, uv, dFdx(p) / size, dFdy(p) / size).rgb;
+}
+
+/* The walls of each place, and what grows, lies or shines along their tops. */
+vec3 wall(vec2 p, float d, vec2 gd, float glow){
+  const vec2 e = vec2(.55, 0.);
+  const vec3 L = vec3(.33);
+  vec3 b = vec3(1., 0., .5);
+  float zoom = 52., id = 0.;
+  if (uWall == 0) { b = laid(p, vec2(17., 8.5), .5, .62); zoom = 170.; }
+  else if (uWall == 2) { b = laid(p, vec2(24., 12.), .5, .75); zoom = 190.; }
+  else if (uWall == 4) { b = laid(p, vec2(24., 20.), 0., .6); zoom = 120.; }
+  else if (uWall == 5) { b = laid(p, vec2(12., 6.), .5, .5); zoom = 150.; }
+  if (zoom > 60.) id = b.z;
+  vec3 c = patch_(p, id, zoom);
+  vec2 lean = vec2(dot(c - patch_(p + e.xy, id, zoom), L), dot(c - patch_(p + e.yx, id, zoom), L)) * (zoom > 60. ? 9. : 5.);
+  float deep = mix(1.6, .62, smoothstep(0., 15., d));
+  if (uWall == 0) {                                        /* bank: big dressed bricks */
+    c = mix(vec3(.30,.27,.50), c, .46) * (.78 + .46 * b.z);
+  } else if (uWall == 1) {                                 /* ice: blue veins that catch the light */
+    float v = abs(noise(p * .085 + 3.) + .5 * noise(p * .19) - .78);
+    c += vec3(.10,.30,.42) * (1. - smoothstep(.0, .045, v)) * .55;
+  } else if (uWall == 2) {                                 /* lab: great blocks, damp in the joints */
+    c = mix(vec3(.27,.33,.40), c, .6) * (.80 + .40 * b.z);
+    c = mix(c, vec3(.20,.44,.20), smoothstep(.45, .85, noise(p * .16) + .35 * (1. - b.x)) * .5);
+  } else if (uWall == 3) {                                 /* treasury: marble with gold run into the cracks */
+    c = patch_(p, .3, 120.);
+    c = mix(vec3(.36,.27,.50), c, .5) * 1.05;
+    float n = noise(p * .045) * 2.4 + noise(p * .13) * .9 + noise(p * .4) * .18;
+    float v = abs(fract(n) - .5);
+    c *= .82 + .36 * smoothstep(.0, .30, v);
+    float g = 1. - smoothstep(.008, .034, v);
+    c = mix(c, vec3(1.,.74,.28) * (.8 + .5 * noise(p * .9 + uTime * .3)), g * .9);
+  } else if (uWall == 4) {                                 /* boiler room: riveted plates */
+    c = mix(c, vec3(dot(metal(p, vec2(1,0), 30.), L)) * vec3(1.22,.86,.68), .72) * (.80 + .42 * b.z);
+    c += vec3(.20,.07,.01) * smoothstep(.55, .85, noise(p * vec2(.30,.08) + 9.)) * .6;
+    vec2 q = min(mod(p, vec2(24., 20.)), vec2(24., 20.) - mod(p, vec2(24., 20.))) - vec2(2.7);
+    float n = length(q);
+    c = mix(c, c * .4, 1. - smoothstep(.95, 1.5, n));
+    c = mix(c, vec3(.96,.70,.50) * (.95 - .35 * n), 1. - smoothstep(.75, .98, n));
+  } else {                                                 /* clock tower: narrow bricks, some of brass */
+    c = mix(vec3(.26,.30,.46), c, .55) * (.76 + .48 * b.z);
+    c = mix(c, vec3(.98,.70,.30) * (.5 + 1.1 * dot(c, L)), step(.91, b.z) * .9);
+  }
+  c *= uTint * deep;
+  c *= 1. + clamp(dot(lean, vec2(.6, 1.)), -.4, .6);       /* the grain of the stone, lit from above */
+  c *= mix(.34, 1., b.x) * (1. + .42 * b.y * b.x);
+  /* Firelight rakes over the grain and glows in the joints. */
+  vec2 k = vec2(4., 0.);
+  vec2 to = vec2(texture(uLight, (p + k.xy) / SIZE).r - texture(uLight, (p - k.xy) / SIZE).r, texture(uLight, (p + k.yx) / SIZE).r - texture(uLight, (p - k.yx) / SIZE).r);
+  c += vec3(1.,.50,.16) * clamp(-dot(lean, to) * 5., 0., .5) * glow;
+  c += vec3(1.,.36,.10) * (1. - b.x) * glow * .30;
+  /* Along the tops. */
+  float top = smoothstep(.45, .8, gd.y), n = noise(vec2(p.x * .55, 3.)) * .65 + noise(vec2(p.x * 1.6, 9.)) * .35;
+  if (uWall == 1) {
+    float t = 1.1 + 2.6 * n;
+    c = mix(c, mix(vec3(.62,.80,.98), vec3(.96,.99,1.), smoothstep(t, 0., d)), top * (1. - smoothstep(t - .35, t, d)));
+  } else if (uWall == 2) {
+    float t = .7 + 2.9 * n * n;
+    c = mix(c, mix(vec3(.16,.42,.16), vec3(.52,.84,.30), smoothstep(t, 0., d) * (.6 + .5 * noise(p * 1.8))), top * (1. - smoothstep(t - .3, t, d)));
+  } else if (uWall == 3) {
+    c = mix(c, vec3(1.,.78,.30) * (1.12 - .32 * d) + .35 * smoothstep(.93, 1., sin(p.x * .35 - uTime * 1.5)), top * (1. - smoothstep(1.35, 1.6, d)));
+  } else if (uWall == 4) {
+    c = mix(c, vec3(.55,.30,.18) * (1.25 - .3 * d), top * (1. - smoothstep(1.2 + n, 1.6 + n, d)) * .8);
+  } else {
+    vec3 lip = uWall == 0 ? vec3(.80,.74,1.) : vec3(.72,.76,1.06);
+    float seam = smoothstep(.0, .35, abs(mod(p.x, 10.) - 5.) * -1. + 4.95);
+    c = mix(c, lip * (.98 - .18 * d) * mix(.6, 1., seam), top * (1. - smoothstep(1.7, 1.95, d)) * .72);
+    c *= 1. - .35 * top * smoothstep(1.7, 2.0, d) * (1. - smoothstep(2.0, 3.6, d));
+  }
+  return c;
+}
+
 /* One material at one point. A: how far inside (0.5 = edge). f: which way the
    edge faces the light, 1 = towards it. d: cells below the surface. */
 /* The powder grain nearest this point: distance, its own shade. */
 vec2 grain;
-vec4 paint(int m, vec2 p, vec4 cell, float A, float f, float d, vec2 gd, float heat){
+vec4 paint(int m, vec2 p, vec4 cell, float A, float f, float d, vec2 gd, float heat, float glow){
   float rim = 1. - smoothstep(.5, .95, A);
   float up = max(f, 0.), down = max(-f, 0.);
   float wide = dot(gd, vec2(.45, .89));
   vec3 c; float al = 1.;
   if (m == STONE) {
-    c = texture(uRock, p / 52.).rgb;
     if (cell.a > 0.) {
+      c = texture(uRock, p / 52.).rgb;
       c = vec3(.60, .66, .80) * (.55 + 1.5 * dot(c, vec3(.33)));
       c += vec3(.20,.21,.24) * up * rim; c *= 1. - .5 * down * rim;
     } else {
-      c *= uTint * mix(1.6, .6, smoothstep(0., 15., d));
+      c = wall(p, d, gd, glow);
       c += uTint * vec3(.13, .14, .20) * max(wide, 0.) * (1. - smoothstep(.6, 3.2, d));
       c += uTint * vec3(.26, .28, .38) * up * rim;
       c *= 1. - .5 * max(-wide, 0.) * (1. - smoothstep(.4, 5., d));
       c *= 1. - .45 * (1. - up) * rim;
+      /* Soot stays where a fire or a blast has been. */
+      float soot = texture(uLight, p / SIZE).a * (.55 + .7 * noise(p * .35));
+      c = mix(c, vec3(.05,.035,.05), clamp(soot * (1. - smoothstep(3., 11., d)), 0., .82));
     }
   } else if (m == IRON || m == VAULT || m == SCRAP) {
     c = mats(p, vec2(0,1), m == SCRAP ? 9. : 26.) * (m == VAULT ? .82 : 1.02);
@@ -90,10 +185,6 @@ vec4 paint(int m, vec2 p, vec4 cell, float A, float f, float d, vec2 gd, float h
     float streak = smoothstep(.80, .93, c.r);
     c = c * 1.02 + .22 * streak;
     al = .34 + .45 * rim + .26 * streak;
-  } else if (m == GAS) {
-    float n = noise(p * .22 + vec2(uTime * .35, -uTime * .2)) * .6 + noise(p * .5 - vec2(uTime * .3, 0.)) * .4;
-    c = mix(vec3(.32,.86,.50), vec3(.80,1.,.72), n);
-    al = .42 + .34 * n;
   } else if (m == WOOD) {
     c = mats(p, vec2(0,0), 25.) * 1.08;
     c += vec3(.30,.20,.10) * up * rim; c *= 1. - .5 * down * rim;
@@ -115,22 +206,61 @@ vec4 paint(int m, vec2 p, vec4 cell, float A, float f, float d, vec2 gd, float h
     float tw = sin((p.x * .9 + p.y) * 2.6);
     c = mix(vec3(.63,.44,.24), vec3(.97,.86,.62), smoothstep(-.5, .6, tw));
     c *= mix(.42, 1., smoothstep(.52, .74, A));
-  } else {
-    /* liquids */
-    bool oil = m == OIL;
-    float wave = noise(vec2(p.x * .16 + uTime * .5, p.y * .22 - uTime * .25));
-    vec3 deep = oil ? vec3(.30,.08,.62) : vec3(.04,.27,.70);
-    vec3 top = oil ? vec3(.60,.26,.98) : vec3(.18,.62,.99);
-    c = mix(top, deep, smoothstep(0., 11., d)) * (.88 + .26 * wave);
-    c += (oil ? vec3(.55,.42,.40) : vec3(.55,.36,.10)) * max(gd.y, 0.) * (1. - smoothstep(.5, 1.9, d));
-    c += (oil ? vec3(.34,.34,.10) : vec3(.42,.34,.05)) * up * rim;
-    al = oil ? .97 : .88;
   }
   if (m == WOOD || m == FUSE || m == POWDER || m == SALT) {
     c = mix(c, vec3(.13,.07,.06), smoothstep(.22, .6, heat) * (m == POWDER || m == SALT ? .2 : .85));
     c += vec3(1.,.40,.07) * smoothstep(.35, .95, heat) * (.35 + .9 * noise(p * 1.7 + vec2(0., uTime * 3.)));
   }
   return vec4(c, al);
+}
+
+vec4 skin(vec2 p){ return texture(uSkin, p / SIZE); }
+
+/* Oil is thick and glossy, honey over treacle. Water is thin and quick. */
+vec4 liquid(vec2 p, vec4 k, float aa, float d, float glow, float heat){
+  bool oil = k.x > k.y;
+  float v = max(k.x, k.y) + min(k.x, k.y) * .8;
+  float edge = .150;
+  float a = smoothstep(edge - .035 - aa * .04, edge + .035 + aa * .04, v);
+  if (a <= 0.) return vec4(0.);
+  vec2 e = vec2(.7, 0.);
+  vec2 n = vec2(dot(skin(p + e.xy).xy, vec2(1.)) - dot(skin(p - e.xy).xy, vec2(1.)), dot(skin(p + e.yx).xy, vec2(1.)) - dot(skin(p - e.yx).xy, vec2(1.)));
+  float slope = clamp(length(n) * 1.5, 0., 1.);
+  n /= max(length(n), .02);
+  float up = max(n.y, 0.);
+  float in_ = smoothstep(edge, .62, v);
+  float stir = k.z;
+  vec3 c; float al;
+  if (oil) {
+    /* Slow folds, like syrup turning over. */
+    vec2 q = p * .085 + vec2(0., uTime * .05);
+    q += 1.6 * vec2(noise(q * 1.7 + uTime * .11), noise(q * 1.7 + vec2(7.3, -uTime * .13)));
+    float f = noise(q * 2.3);
+    float fold = 1. - abs(2. * f - 1.);
+    c = mix(vec3(.44,.17,.035), vec3(.88,.47,.06), smoothstep(.15, .95, f) * mix(1., .55, smoothstep(2., 13., d)));
+    c = mix(c, vec3(.27,.10,.03), smoothstep(3., 15., d) * .55);
+    c += vec3(.55,.34,.08) * pow(fold, 7.) * .5;
+    c = mix(c, vec3(.36,.14,.03), slope * (1. - up) * .55);
+    c += vec3(1.,.84,.46) * slope * up * .55;
+    float shine = smoothstep(.60, .92, slope * up) * smoothstep(.35, .75, noise(vec2(p.x * .22 - uTime * .25, p.y * .1)));
+    c += vec3(1.,.96,.82) * shine * .75;
+    c += vec3(1.,.40,.06) * k.a * .7;
+    al = mix(.90, .985, in_);
+  } else {
+    vec2 q = p * .15 + vec2(uTime * .10, -uTime * .07);
+    float a1 = noise(q * 1.6 + vec2(uTime * .35, 0.)), a2 = noise(q * 1.6 + vec2(3.7, -uTime * .31));
+    float web = pow(1. - abs(a1 - a2), 9.);
+    c = mix(vec3(.16,.60,.98), vec3(.04,.24,.66), smoothstep(0., 13., d));
+    c += vec3(.35,.62,.62) * web * .34 * (1. - smoothstep(4., 14., d) * .6);
+    c += vec3(.62,.80,.82) * slope * up * .8;
+    c = mix(c, vec3(.03,.20,.56), slope * (1. - up) * .4);
+    float bub = noise(p * .42 + vec2(0., -uTime * 3.)) * .6 + noise(p * .95 + vec2(uTime, -uTime * 4.)) * .4;
+    float foam = smoothstep(.12, .8, stir) * (smoothstep(.52, .74, bub) * .55 + slope * .45);
+    c = mix(c, vec3(.86,.96,1.), foam * .8);
+    al = mix(.74, .90, in_);
+  }
+  c *= 1. + glow * (oil ? vec3(.45, .22, .10) : vec3(1.2, .72, .34));
+  return vec4(c, al * a);
 }
 
 void main(){
@@ -143,13 +273,15 @@ void main(){
   vec3 dx = vec3(f.x-.5, -2.*f.x, f.x+.5), dy = vec3(f.y-.5, -2.*f.y, f.y+.5);
   float w[22]; for (int k = 0; k < 22; k++) w[k] = 0.;
   int ms[9]; vec4 cs[9]; float ws[9];
-  float A = 0.; vec2 g = vec2(0.);
+  float A = 0., fog = 0.; vec2 g = vec2(0.);
   grain = vec2(9., .5);
   for (int j = 0; j < 3; j++) for (int i = 0; i < 3; i++) {
     int k = j*3+i;
     vec4 t = texelFetch(uGrid, clamp(c0 + ivec2(i-1, j-1), ivec2(0), ivec2(SIZE) - 1), 0);
-    int m = int(t.r * 255. + .5); if (m >= 7 && m <= 9) m = 0;
+    int m = int(t.r * 255. + .5);
     float q = wx[i]*wy[j];
+    if (m == 15) fog += q;
+    if ((m >= 7 && m <= 9) || m == 3 || m == 4 || m == 15) m = 0;
     ms[k] = m; cs[k] = t; ws[k] = q; w[m] += q;
     if (m == POWDER || m == SALT) {
       vec2 at = vec2(i-1, j-1) + (vec2(fract(t.b * 37.), fract(t.b * 91.)) - .5) * .8;
@@ -177,14 +309,38 @@ void main(){
   o = vec4(vec3(.03,.015,.07) * sa, sa);
 
   float aa = uPer * .55;
+
+  /* Nothing is known above the board: what drifts out of the top thins away. */
+  float sky = smoothstep(-16., 0., p.y + 5. * noise(vec2(p.x * .3, uTime * 2.)) - 2.5);
+  vec4 dye = uFluid > .5 ? texture(uDye, p / SIZE) : vec4(fl.r, fl.g, fl.b, fog);
+  dye *= sky; fl.rgb *= sky;
+
+  /* Gas: marsh green, curling, brighter where it thins out. */
+  float ga = dye.a;
+  if (ga > .015) {
+    float n = noise(p * .20 + vec2(uTime * .22, uTime * .35)) * .6 + noise(p * .47 - vec2(uTime * .3, -uTime * .1)) * .4;
+    float t = smoothstep(.03, .62, ga * (.55 + .9 * n));
+    vec3 c = mix(vec3(.72,1.,.42), vec3(.16,.62,.36), smoothstep(.10, .85, ga));
+    c += vec3(.35,.40,.12) * smoothstep(.62, .80, n) * (1. - ga * .5);
+    c *= 1. + glow * vec3(1.1, .6, .2);
+    float al = t * mix(.62, .74, n);
+    o = vec4(c * al, al) + o * (1. - al);
+  }
+
+  vec4 sk = skin(p);
+  if (p.y > -1. && max(sk.x, sk.y) > .08) {
+    vec4 c = liquid(p, sk, aa, fl.a * 16., glow, fl.r);
+    o = vec4(c.rgb * c.a, c.a) + o * (1. - c.a);
+  }
+
   if (A > .3) {
     float d = fl.a * 16.;
     vec2 e = vec2(1.2, 0.);
     vec2 gd = vec2(field(p+e.xy).a - field(p-e.xy).a, field(p+e.yx).a - field(p-e.yx).a) * 16.;
     gd /= max(length(gd), .6);
     float face = dot(g / max(length(g), .001), normalize(vec2(.45, .89)));
-    vec4 c = paint(m1, p, t1, A, face, d, gd, fl.r);
-    if (m2 > 0) c = mix(paint(m2, p, t2, A, face, d, gd, fl.r), c, smoothstep(-aa, aa, (b1 - b2) * .5));
+    vec4 c = paint(m1, p, t1, A, face, d, gd, fl.r, glow);
+    if (m2 > 0) c = mix(paint(m2, p, t2, A, face, d, gd, fl.r, glow), c, smoothstep(-aa, aa, (b1 - b2) * .5));
     c.rgb *= 1. + glow * vec3(1.5, .85, .35);
     c.a *= smoothstep(.5 - aa, .5 + aa, A);
     o = vec4(c.rgb * c.a, c.a) + o * (1. - c.a);
@@ -192,14 +348,16 @@ void main(){
 
   /* Smoke and steam, broken up by drifting noise. */
   float n0 = noise(p * .13 + vec2(uTime * .3, uTime * 1.1));
-  float sm = clamp(fl.g * (.45 + n0) * 1.1, 0., .72), st = clamp(fl.b * (.4 + n0) * .8, 0., .5);
+  float sm = clamp(dye.g * (.45 + n0) * 1.1, 0., .74), st = clamp(dye.b * (.45 + n0) * .9, 0., .62);
   o = vec4(mix(vec3(.17,.14,.22), vec3(.75,.42,.25), min(glow, 1.)) * sm, sm) + o * (1. - sm);
   o = vec4(vec3(.86,.92,1.) * st, st) + o * (1. - st);
 
   /* Flames look for heat a little below themselves, so they lick upwards. */
   float n1 = noise(vec2(p.x * .50, p.y * .32 + uTime * 8.));
   float n2 = noise(vec2(p.x * .20 + 7., p.y * .14 + uTime * 4.5));
-  float h = max(field(p + vec2((n2 - .5) * 3.4, n1 * 3.0)).r, fl.r * .72);
+  float h = uFluid > .5 ? max(texture(uDye, (p + vec2((n2 - .5) * 2.6, n1 * 2.2)) / SIZE).r, fl.r * .62)
+    : max(field(p + vec2((n2 - .5) * 3.4, n1 * 3.0)).r, fl.r * .72);
+  h *= sky;
   float fi = h * (.62 + .72 * n1);
   vec3 fc = mix(vec3(.90,.15,.03), vec3(1.,.47,.08), smoothstep(.16,.38,fi));
   fc = mix(fc, vec3(1.,.83,.28), smoothstep(.38,.62,fi));
@@ -223,6 +381,7 @@ void main(){ vec4 c = texture(uSheet, vUv); float hot = max(vT.r - 1., 0.);
 let gl = null;
 let cv = null;
 let world; let sprite; let quad; let sbuf; let sheet;
+let air = null;
 const tex = {};
 const U = {};
 const where = {};                              // sprite name -> place on the sheet
@@ -233,6 +392,7 @@ const lightPx = new Uint8Array(LW * LH * 4);
 const heat = new Float32Array(W * H);
 const smoke = new Float32Array(W * H);
 const steam = new Float32Array(W * H);
+const soot = new Float32Array(LW * LH);
 const dist = new Uint8Array(W * H);
 let la = new Float32Array(LW * LH * 3);
 let lb = new Float32Array(LW * LH * 3);
@@ -268,7 +428,7 @@ function texture(unit, filter, wrap) {
 function start() {
   world = program(VERT, WORLD);
   sprite = program(SVERT, SFRAG);
-  for (const n of ['uGrid', 'uField', 'uLight', 'uRock', 'uMats', 'uMats2', 'uOrg', 'uRes', 'uPer', 'uTime', 'uTint']) U[n] = gl.getUniformLocation(world, n);
+  for (const n of ['uGrid', 'uField', 'uLight', 'uRock', 'uMats', 'uMats2', 'uOrg', 'uRes', 'uPer', 'uTime', 'uTint', 'uDye', 'uSkin', 'uFluid', 'uWall']) U[n] = gl.getUniformLocation(world, n);
   U.uMap = gl.getUniformLocation(sprite, 'uMap');
   U.uSheet = gl.getUniformLocation(sprite, 'uSheet');
   quad = gl.createBuffer();
@@ -292,14 +452,14 @@ function start() {
   // The sprite sheet, packed in rows.
   if (!sheet) {
     sheet = document.createElement('canvas');
-    sheet.width = 2048; sheet.height = 1024;
+    sheet.width = 2048; sheet.height = 2048;
     const g = sheet.getContext('2d');
     let x = 8; let y = 8; let row = 0;
     for (const n of SPRITES) {
       const i = pics[n];
       if (x + i.width + 8 > sheet.width) { x = 8; y += row + 12; row = 0; }
       g.drawImage(i, x, y);
-      where[n] = { u0: x / 2048, v0: y / 1024, u1: (x + i.width) / 2048, v1: (y + i.height) / 1024, w: i.width, h: i.height };
+      where[n] = { u0: x / 2048, v0: y / 2048, u1: (x + i.width) / 2048, v1: (y + i.height) / 2048, w: i.width, h: i.height };
       x += i.width + 12; row = Math.max(row, i.height);
     }
   }
@@ -308,6 +468,7 @@ function start() {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sheet);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   gl.generateMipmap(gl.TEXTURE_2D);
+  air = createFluid(gl, program, VERT, quad);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 }
@@ -357,12 +518,19 @@ function flush(map) {
   nq = 0;
 }
 
-export function calm() { heat.fill(0); smoke.fill(0); steam.fill(0); bursts.length = 0; }
+export function calm() { heat.fill(0); smoke.fill(0); steam.fill(0); soot.fill(0); bursts.length = 0; if (air) air.calm(); }
+/** A bellows blows: the smoke goes with it. */
+export function gust(g) { if (air) air.gust(g); }
 
 const bursts = [];
 /** An explosion's flash and the smoke it leaves. */
 export function burst(x, y, r) {
   bursts.push({ x: x / 4, y: y / 4, r: r / 4 + 2, t: 1 });
+  if (air) air.hit(x, y, r * 1.15);
+  for (let j = 0; j < LH; j++) for (let i = 0; i < LW; i++) {
+    const d = Math.hypot(i * 4 + 2 - x, j * 4 + 2 - y) / (r + 3);
+    if (d < 1) soot[j * LW + i] = Math.min(1, soot[j * LW + i] + 0.75 * (1 - d * d));
+  }
   const q = Math.min(14, r * 0.75) | 0;
   for (let j = -q; j <= q; j++) {
     for (let i = -q; i <= q; i++) {
@@ -390,7 +558,7 @@ function prepare(s, dt) {
     const m = mat[i];
     const o = i * 4;
     const burning = aux[i] && (m === OIL || m === WOOD || m === FUSE || m === POWDER || m === SALT);
-    grid[o] = m; grid[o + 1] = burning || (m === COPPER && aux[i]) || (m === PLATE && s.plates[aux[i]].on) ? 255 : 0; grid[o + 2] = shade[i];
+    grid[o] = m; grid[o + 1] = m === FIRE ? Math.min(255, aux[i] * 17) : burning || (m === COPPER && aux[i]) || (m === PLATE && s.plates[aux[i]].on) ? 255 : 0; grid[o + 2] = shade[i];
     grid[o + 3] = own[i] === 0 || own[i] === 255 ? 0 : 100;
     if (m === HEAVY && own[i]) {
       const b = weights[own[i]] || (weights[own[i]] = [W, H, 0, 0]);
@@ -413,6 +581,20 @@ function prepare(s, dt) {
     const x = s.fx[k] >> 8; const y = s.fy[k] >> 8;
     if (x >= 0 && y >= 0 && x < W && y < H) heat[y * W + x] = Math.max(heat[y * W + x], 0.95);
   }
+  // Drops in the air are part of the liquid, and powder of the powder.
+  for (let k = 0; k < s.fly; k++) {
+    if (s.fm[k] === GOLD || s.fm[k] === FIRE) continue;
+    const x = s.fx[k] >> 8; const y = s.fy[k] >> 8;
+    if (x < 0 || y < 0 || x >= W || y >= H) continue;
+    const o = (y * W + x) * 4;
+    if (grid[o] === EMPTY || grid[o] === FIRE || grid[o] === SMOKE || grid[o] === STEAM) { grid[o] = s.fm[k]; grid[o + 1] = s.fa[k] ? 255 : 0; grid[o + 2] = s.fs[k]; grid[o + 3] = 0; }
+  }
+  for (const e of s.embers) {
+    const x = e.x >> 8; const y = e.y >> 8;
+    if (x >= 0 && y >= 0 && x < W && y < H) { heat[y * W + x] = 1.1; const o = (y * W + x) * 4; if (grid[o] === EMPTY) { grid[o] = FIRE; grid[o + 1] = 160; } }
+  }
+  // Trays are drawn as pictures, so that they can swing.
+  for (const g of s.gads) if (g.type === 'tilt') for (const i of tiltCells(g, g.side)) grid[i * 4] = EMPTY;
   // A shut vault keeps its gold to itself: steel either side of the door.
   for (const v of s.vaults) {
     if (v.open) continue;
@@ -448,6 +630,7 @@ function prepare(s, dt) {
     fieldPx[o + 2] = steam[i] * 255;
     fieldPx[o + 3] = Math.min(255, dist[i] * 5.3);
     const q = ((y >> 2) * LW + (x >> 2)) * 3;
+    if (heat[i] > 0.4 && soot[q / 3] < 0.6) soot[q / 3] += heat[i] * dt * 0.018;
     la[q] += mat[i] === COPPER && aux[i] ? 0.09 : heat[i] / 9;
     if (dist[i]) la[q + 1] += 1 / 16;
   }
@@ -471,6 +654,7 @@ function prepare(s, dt) {
     [la, lb] = [lb, la];
   }
   for (let i = 0; i < LW * LH; i++) for (let c = 0; c < 3; c++) lightPx[i * 4 + c] = Math.min(255, la[i * 3 + c] * 255);
+  for (let i = 0; i < LW * LH; i++) lightPx[i * 4 + 3] = soot[i] * 255;
 }
 
 function upload(unit, t, w, h, data) {
@@ -483,12 +667,13 @@ function upload(unit, t, w, h, data) {
  * cam: { x, y } the cell at the top left of the screen, per = cells per canvas
  * pixel. behind() and front() queue sprites with put().
  */
-export function draw(s, { cam, per, time, dt, tint, behind, front }) {
+export function draw(s, { cam, per, time, dt, flow, tint, wall, behind, front }) {
   if (!gl || gl.isContextLost()) return;
   prepare(s, dt);
   upload(0, tex.grid, W, H, grid);
   upload(1, tex.field, W, H, fieldPx);
   upload(2, tex.light, LW, LH, lightPx);
+  air.step(flow, dt, time);
   gl.viewport(0, 0, cv.width, cv.height);
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);
@@ -505,6 +690,10 @@ export function draw(s, { cam, per, time, dt, tint, behind, front }) {
   gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 0, 0);
   ['uGrid', 'uField', 'uLight', 'uRock', 'uMats'].forEach((n, k) => gl.uniform1i(U[n], k));
   gl.uniform1i(U.uMats2, 6);
+  gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, air.dye || tex.field); gl.uniform1i(U.uDye, 7);
+  gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, air.skin); gl.uniform1i(U.uSkin, 8);
+  gl.uniform1f(U.uFluid, air.on ? 1 : 0);
+  gl.uniform1i(U.uWall, wall);
   gl.uniform2f(U.uOrg, cam.x, cam.y);
   gl.uniform2f(U.uRes, cv.width, cv.height);
   gl.uniform1f(U.uPer, per);

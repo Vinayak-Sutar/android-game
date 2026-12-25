@@ -1,11 +1,12 @@
 # Boom Vault
 
-A puzzle game where every pixel is a material. Place a few pieces, light one match, and blow the vault open.
+A puzzle game where every pixel is a material. Place a few pieces, light one match, and blow the vault open. While it burns you can still drop pieces, turn taps, tip trays, pump bellows and throw sparks.
 
 Play: https://vinayak-sutar.github.io/android-game/
 
 - Plain JavaScript modules, drawn with WebGL 2. No build step: what is in the repo is what runs.
 - Run it locally with any static server, for example `python -m http.server 8765`.
+- `src/sim.js` decides everything that happens, the same way every time. `src/fluid.js` only makes smoke, gas and flames look alive.
 - `node tools/check-sim.mjs` tests the pixel world.
 - `node tools/check-levels.mjs` plays every level: doing nothing must lose, the saved solution must win, and random setups show how forgiving a level is.
 - `python tools/make-art.py` cuts the pictures in `assets/` out of the originals in `art/` (not in the repo).

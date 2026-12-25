@@ -7,16 +7,35 @@
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { availableParallelism } from 'node:os';
 import { LEVELS } from '../src/levels.js';
-import { createSim, step, hash, addPiece, settle, W, H, SNAP } from '../src/sim.js';
+import { createSim, step, hash, addPiece, settle, doMove, W, H, SNAP } from '../src/sim.js';
 
-function play(level, pieces) {
+/** Plays a setup, and anything done while it burns. Unused sparks do not keep it going. */
+function play(level, pieces, moves = []) {
   const s = createSim(level, pieces);
-  while (s.state === 'run') { step(s); s.events.length = 0; }
+  const todo = [...moves].sort((a, b) => a[0] - b[0]);
+  s.refused = 0;
+  while (s.state === 'run') {
+    while (todo.length && todo[0][0] <= s.tick) if (!doMove(s, todo.shift(), 90 + todo.length)) s.refused++;
+    if (!todo.length && s.sparks && s.tick > 60) s.sparks = 0;
+    step(s);
+    s.events.length = 0;
+  }
   return s;
+}
+
+/** Somebody mashing the screen: taps, throws and drops at random moments. */
+function randomMoves(level, rnd, spare) {
+  const out = [];
+  const when = () => 45 + Math.floor(rnd() * 400);
+  createSim(level).gads.forEach((g, k) => { for (let n = Math.floor(rnd() * 3); n > 0; n--) out.push([when(), 'tap', k]); });
+  for (let n = level.sparks || 0; n > 0; n--) out.push([when(), 'throw', Math.floor(rnd() * 600), Math.floor(rnd() * 700) - 600]);
+  for (const kind of spare) if (rnd() < 0.7) out.push([when(), 'drop', kind, Math.floor((rnd() * W) / SNAP) * SNAP, Math.floor((rnd() * H) / SNAP) * SNAP]);
+  return out;
 }
 
 function randomSetup(level, rnd) {
   const tray = [...level.tray];
+  if (!tray.length) return [];
   const want = 1 + Math.floor(rnd() * tray.length);
   const world = createSim(level);
   const out = [];
@@ -41,16 +60,28 @@ if (!isMainThread) {
   const rnd = () => { r = (r * 16807) % 2147483647; return r / 2147483647; };
   const wins = [];
   for (let k = 0; k < tries; k++) {
-    const p = randomSetup(level, rnd);
-    const s = play(level, p);
-    if (s.state === 'won') wins.push(p);
+    let p = randomSetup(level, rnd);
+    let m = [];
+    if (level.moves) {
+      if (rnd() < 0.7) p = [];
+      const spare = [...level.tray];
+      for (const q of p) spare.splice(spare.indexOf(q.kind), 1);
+      m = randomMoves(level, rnd, spare);
+    }
+    if (play(level, p, m).state === 'won') wins.push(p);
   }
   // The right idea, placed carelessly: every piece up to two steps off.
   let near = 0;
   const loose = Math.ceil(tries / 4);
   for (let k = 0; k < loose; k++) {
     const off = () => (Math.floor(rnd() * 5) - 2) * SNAP;
-    if (play(level, level.solution.map(([kind, x, y]) => ({ kind, x: x + off(), y: y + off() }))).state === 'won') near++;
+    const set = level.solution.map(([kind, x, y]) => ({ kind, x: x + off(), y: y + off() }));
+    // Live moves: up to a quarter second early or late, and throws up to 5% off.
+    const late = () => Math.floor(rnd() * 31) - 15;
+    const wide = (v) => Math.round(v * (0.95 + rnd() * 0.1));
+    const moves = (level.moves || []).map(([t, what, a, b, c]) => (what === 'drop' ? [t + late(), what, a, b + off(), c + off()]
+      : what === 'throw' ? [t, what, wide(a), wide(b)] : [t + late(), what, a]));
+    if (play(level, set, moves).state === 'won') near++;
   }
   parentPort.postMessage({ id, tries, wins, near, loose });
 } else {
@@ -60,8 +91,8 @@ if (!isMainThread) {
   let bad = 0;
   const base = levels.map((level) => {
     const sol = level.solution.map(([kind, x, y]) => ({ kind, x, y }));
-    const a = play(level, sol);
-    const b = play(level, sol);
+    const a = play(level, sol, level.moves);
+    const b = play(level, sol, level.moves);
     const none = play(level, []);
     const world = createSim(level);
     const fits = sol.every((p, k) => {
@@ -70,11 +101,12 @@ if (!isMainThread) {
       return ok && p.x % SNAP === 0 && p.y % SNAP === 0;
     });
     const tray = [...level.tray];
-    const owned = sol.every((p) => { const i = tray.indexOf(p.kind); if (i < 0) return false; tray.splice(i, 1); return true; });
+    const drops = (level.moves || []).filter((m) => m[1] === 'drop').map((m) => ({ kind: m[2] }));
+    const owned = [...sol, ...drops].every((p) => { const i = tray.indexOf(p.kind); if (i < 0) return false; tray.splice(i, 1); return true; });
     const faults = [
       a.state !== 'won' && 'SOLUTION FAILS', none.state === 'won' && 'WINS WITH NOTHING',
       hash(a) !== hash(b) && 'NOT REPEATABLE', !fits && 'SOLUTION DOES NOT FIT', !owned && 'PIECE NOT IN TRAY',
-      sol.length > level.par && 'SOLUTION OVER PAR',
+      sol.length + drops.length > level.par && 'SOLUTION OVER PAR', a.refused && 'A MOVE WAS REFUSED',
     ].filter(Boolean);
     bad += faults.length;
     return { level, secs: a.tick / 60, booms: a.booms, spare: a.vaults.map((v) => v.hp), faults };
@@ -111,7 +143,7 @@ if (!isMainThread) {
   }
   // Setups that beat par are either a clever trick or a leak. Look at them.
   for (const b of base) {
-    const cheap = got.get(b.level.id).wins.filter((w) => w.length < b.level.par).slice(0, 4);
+    const cheap = got.get(b.level.id).wins.filter((w) => !b.level.moves && w.length < b.level.par).slice(0, 4);
     for (const w of cheap) console.log(`   under par on ${b.level.id}: ${w.map((p) => `${p.kind}:${p.x}:${p.y}`).join(' ')}`);
   }
   if (bad) { console.error(`${bad} problem(s)`); process.exit(1); }

@@ -1,7 +1,7 @@
 // The game itself: screens, the setup / run / result flow, and the clock.
 
 import { LEVELS } from './levels.js';
-import { createSim, step, fork, addPiece, pourStep, failReason, W, H } from './sim.js';
+import { createSim, step, fork, addPiece, pourStep, failReason, dropLive, tapGadget, fling, W, H } from './sim.js';
 import { PIECES, POWDER } from './materials.js';
 import { loadAll, urlOf } from './assets.js';
 import * as view from './view.js';
@@ -33,11 +33,42 @@ let time = 0;
 // Slow motion and the camera, both in real seconds.
 const slow = { rate: 1, want: 1, until: 0, next: 0, zoom: 1 };
 
+// What was done since Flick was lit: pieces dropped, and how many moves in all.
+let live = [];
+let moves = 0;
+// Bought hints with a moment to them: how far the player is from the saved run.
+let shift = 0;
+let done = new Set();
+
 const game = {
   get level() { return level; },
   pieces: [],
   get sim() { return sim; },
   canEdit: () => mode === 'setup' && !paused,
+  canDrop: () => mode === 'run' && !paused,
+  canThrow: () => (level.sparks || 0) > 0 && !paused && (mode === 'setup' || (mode === 'run' && sim.sparks > 0)),
+  redraw: () => drawTray(),
+  /** A piece let go while it burns. It is gone from the tray until the next try. */
+  dropLive(p) {
+    if (!dropLive(sim, p, game.pieces.length + live.length + 1)) return false;
+    did('drop', (m) => m[2] === p.kind);
+    live.push(p);
+    sfx.drop(p.kind);
+    if (PIECES[p.kind].r) view.pop(p);
+    return true;
+  },
+  tapGadget(k) {
+    if (mode === 'setup') { sfx.no(); view.wiggle(k, time); tip('Light me first! Then tap that.'); return; }
+    if (!tapGadget(sim, k)) { sfx.no(); view.wiggle(k, time); return; }
+    did('tap', (m) => m[2] === k);
+  },
+  throwSpark(vx, vy) {
+    if (mode === 'setup') light();
+    if (!fling(sim, vx, vy)) return;
+    did('throw', () => true);
+    view.threw(sim.embers.at(-1));
+    drawTray();
+  },
   changed() { rebuild(); drawTray(); },
   picked() { wake(); sfx.pick(); },
   settled,
@@ -55,6 +86,15 @@ const game = {
   tapBoard() { if (mode === 'lost') again(); },
 };
 const input = setupInput(game);
+
+/** Counts a move, and ticks off the bought hint it matches. */
+function did(what, same) {
+  moves++;
+  const k = (level.moves || []).findIndex((m, n) => !done.has(n) && m[1] === what && same(m));
+  if (k < 0) return;
+  done.add(k);
+  shift = sim.tick - level.moves[k][0];
+}
 
 let pouring = 0;             // frames since a piece was let go, 0 = all at rest
 
@@ -97,6 +137,12 @@ function pour() {
 // Slots are built once per level and only restyled after that: a slot must not
 // be swapped out from under the finger that is dragging from it.
 function buildTray() {
+  if (!level.tray.length) {
+    const p = document.createElement('p');
+    p.textContent = level.sparks ? 'Pull back anywhere, then let go to throw.' : 'Light Flick, then tap whatever glows.';
+    $('tray').replaceChildren(p);
+    return;
+  }
   $('tray').replaceChildren(...level.tray.map((kind) => {
     const b = document.createElement('div');
     b.className = 'slot';
@@ -116,18 +162,19 @@ function drawTray() {
   const tray = $('tray');
   const out = game.pieces.map((p) => p.kind);
   const placed = out.length;
+  out.push(...live.map((p) => p.kind));
   if (input.ghost) out.push(input.ghost.kind);
-  tray.className = `${['', 'few', 'few', 'few', 'four'][level.tray.length] || 'many'}${mode === 'setup' ? '' : ' locked'}`;
-  for (const slot of tray.children) {
+  tray.className = `${['none', 'few', 'few', 'few', 'four'][level.tray.length] || 'many'}${mode === 'setup' ? '' : mode === 'run' ? ' live' : ' locked'}`;
+  for (const slot of tray.querySelectorAll('.slot')) {
     const at = out.indexOf(slot.dataset.kind);
     slot.classList.toggle('used', at >= 0);
-    slot.classList.toggle('placed', at >= 0 && at < placed);
+    slot.classList.toggle('placed', mode === 'setup' && at >= 0 && at < placed);
     if (at >= 0) out[at] = null;
   }
   const go = $('go');
   go.className = mode === 'setup' ? '' : 'again';
   go.textContent = mode === 'setup' ? 'Light' : mode === 'run' ? 'Stop' : 'Retry';
-  if (mode === 'lost' || (mode === 'setup' && game.pieces.length === level.tray.length)) go.classList.add('pulse');
+  if (mode === 'lost' || (mode === 'setup' && game.pieces.length === level.tray.length && !level.sparks)) go.classList.add('pulse');
   document.body.classList.toggle('lost', mode === 'lost');
   $('reset').disabled = mode === 'setup' && !placed;
   $('ask').disabled = mode === 'run' || mode === 'won';
@@ -158,6 +205,8 @@ const room = (id) => { $('room').style.backgroundImage = `url(${urlOf(`bg-${id}`
 function load(id) {
   level = LEVELS.find((l) => l.id === id) || LEVELS[0];
   game.pieces = [];
+  fresh();
+  view.forget();
   fails = 0;
   mode = 'setup';
   paused = false;
@@ -173,21 +222,33 @@ function load(id) {
   fit();
 }
 
+/** Nothing done yet in this run. */
+function fresh() { live = []; moves = 0; shift = 0; done = new Set(); }
+
 function light() {
   if (mode !== 'setup' || paused) return;
   wake();
   input.drop();
+  fresh();
   rebuild();
   mode = 'run';
   save.tries[level.id] = (save.tries[level.id] || 0) + 1;
   keep();
   sfx.start();
   sfx.tap();
+  // Said a few times, then the gold rim on the tray has to do.
+  if (!level.moves && game.pieces.length < level.tray.length && (save.told || 0) < 3) {
+    save.told = (save.told || 0) + 1;
+    keep();
+    tip("Burning! You can still drop things in. Time slows while you hold them.");
+  }
   drawTray();
 }
 
 function again() {
   calm();
+  input.drop();
+  fresh();
   mode = 'setup';
   rebuild();
   show(null);
@@ -197,6 +258,7 @@ function again() {
 
 function lose() {
   mode = 'lost';
+  input.drop();
   fails++;
   for (const id of ['ask', 'after-hint']) $(id).classList.toggle('pulse', fails >= 2);
   // Stuck players may move on.
@@ -208,9 +270,12 @@ function lose() {
 
 function win() {
   mode = 'won';
+  input.drop();
   drawTray();
-  const used = game.pieces.length;
-  const stars = used <= level.par ? 3 : used === level.par + 1 ? 2 : 1;
+  // Pieces count, and in the live levels so does every tap and throw.
+  const used = game.pieces.length + (level.moves ? moves : live.length);
+  const stars = used <= level.par ? 3 : used <= level.par + (level.moves ? 2 : 1) ? 2 : 1;
+  const word = level.moves ? 'move' : 'piece';
   save.stars[level.id] = Math.max(save.stars[level.id] || 0, stars);
   save.open = Math.max(save.open, Math.min(LEVELS.length, level.id + 1));
   keep();
@@ -219,8 +284,8 @@ function win() {
   later(2900, () => {
     sfx.won();
     for (const s of $('stars').children) s.className = '';
-    $('wininfo').textContent = `${used} piece${used === 1 ? '' : 's'}`
-      + (stars < 3 ? `. Three stars with ${level.par}.` : level.par < level.tray.length ? '. Nobody needs the rest.' : '.');
+    $('wininfo').textContent = `${used} ${word}${used === 1 ? '' : 's'}`
+      + (stars < 3 ? `. Three stars with ${level.par}.` : !level.moves && level.par < level.tray.length ? '. Nobody needs the rest.' : '.');
     $('win').querySelector('[data-act=next]').textContent = level.id === LEVELS.length ? 'Levels' : 'Next';
     show('win');
     for (let k = 0; k < stars; k++) later(280 + k * 260, () => { $('stars').children[k].className = 'on'; sfx.star(k); });
@@ -277,25 +342,30 @@ function title() { mode = 'title'; paused = false; room('bank'); show('title'); 
 // The first is a nudge in words, and free. After that each video shows one more
 // piece of a setup that works. Bought hints stay bought.
 
-const shown = () => Math.min(save.hints[level.id] || 0, level.solution.length);
+const steps = () => [...level.solution.map(([kind, x, y]) => ({ kind, x, y })), ...(level.moves || []).map((m, k) => ({ move: m, k }))];
+const shown = () => Math.min(save.hints[level.id] || 0, steps().length);
 
-/** The bought pieces that are not in their place yet. */
+/** The bought steps that are not done yet. Things to do live say when. */
 function hintList() {
-  if (mode !== 'setup') return [];
+  if (mode !== 'setup' && mode !== 'run') return [];
   const put = [...game.pieces];
-  return level.solution.slice(0, shown()).map(([kind, x, y], k) => ({ kind, x, y, n: level.solution.length > 1 ? k + 1 : 0 }))
+  const all = steps();
+  return all.slice(0, shown()).map((h, k) => ({ ...h, n: all.length > 1 ? k + 1 : 0 }))
     .filter((h) => {
+      if (h.move) return !done.has(h.k);
+      if (mode === 'run') return false;
       const i = put.findIndex((p) => p.kind === h.kind && Math.abs(p.x - h.x) <= 6 && Math.abs(p.y - h.y) <= 6);
       if (i >= 0) put.splice(i, 1);
       return i < 0;
-    });
+    })
+    .map((h) => (h.move ? { ...h, wait: h.move[0] + shift - (mode === 'run' ? sim.tick : 0), run: mode === 'run' } : h));
 }
 
 function askHint() {
   if (mode === 'run' || mode === 'won') return;
   if (mode === 'lost') again();
   paused = true;
-  const left = level.solution.length - shown();
+  const left = steps().length - shown();
   $('showpiece').hidden = !left;
   $('showleft').textContent = left === 1 ? 'the last one' : `${left} to find`;
   $('hintdone').hidden = !!left;
@@ -311,7 +381,7 @@ const acts = {
     paused = false;
     show(null);
     sfx.star(1);
-    tip(level.solution.length > 1 ? 'Let it go inside the gold line. Mind the order.' : 'Let it go inside the gold line.');
+    tip(steps()[shown() - 1].move ? 'Light me, then do it when the gold ring closes.' : steps().length > 1 ? 'Let it go inside the gold line. Mind the order.' : 'Let it go inside the gold line.');
   },
   play() { goFull(); load(save.open); },
   levels: levelList,
@@ -410,6 +480,13 @@ function hear(e) {
     case 'catch': if (e.m !== POWDER) sfx.catches(); break;
     case 'hiss': case 'melt': sfx.hiss(); break;
     case 'match': sfx.match(); break;
+    case 'valve': sfx.valve(e.on); break;
+    case 'bellows': sfx.puff(); view.puff(sim.gads[e.k]); break;
+    case 'tilt': sfx.clack(); view.thud({ x: e.x, y: e.y, soft: true }); break;
+    case 'dry': sfx.dry(); break;
+    case 'fling': sfx.fling(); break;
+    case 'bounce': sfx.bounce(); view.scrape(e); break;
+    case 'land': sfx.land(); view.scrape(e); break;
     default:
   }
 }
@@ -435,7 +512,12 @@ function advance(dt) {
     if (slow.hold && mode === 'run' && sim.hurt > 0 && sim.vaults.some((v) => !v.open && v.hit)) sfx.clank();
     slow.want = 1; slow.zoom = 1; slow.hold = false;
   }
-  slow.rate += (slow.want - slow.rate) * (1 - Math.exp(-dt * (slow.want < slow.rate ? 22 : 5)));
+  // Holding a piece or a throw slows the world, so there is time to think. So
+  // does a spark flying past the mouth of a bellows.
+  let want = slow.want;
+  if (mode === 'run' && (input.ghost || input.aim)) want = Math.min(want, 0.22);
+  else if (mode === 'run' && sim.embers.length && view.inWind(sim)) want = Math.min(want, 0.4);
+  slow.rate += (want - slow.rate) * (1 - Math.exp(-dt * (want < slow.rate ? 22 : 7)));
   view.cam.zoom += (slow.zoom - view.cam.zoom) * (1 - Math.exp(-dt * 7));
   if (view.cam.tx !== undefined) {
     const k = view.cam.zoom < 1.02 ? 1 : 1 - Math.exp(-dt * 8);
@@ -460,9 +542,10 @@ function advance(dt) {
   const g = input.ghost;
   const calmNow = mode === 'setup' && !pouring;
   view.render(sim, {
-    mode, ghost: g, time, dt,
-    hints: calmNow ? hintList() : [],
-    tapMe: calmNow && !g && game.pieces.length > 0,
+    mode, ghost: g, time, dt, flow: paused ? 0 : dt * slow.rate,
+    hints: calmNow || mode === 'run' ? hintList() : [],
+    aim: input.aim,
+    tapMe: calmNow && !g && !input.aim && !level.sparks && (game.pieces.length > 0 || !level.tray.length),
     died: mode === 'lost' && !sim.hurt ? sim.lastHot : -1,
   });
 }
@@ -492,12 +575,21 @@ loadAll((n, all) => { $('load').firstElementChild.style.width = `${(100 * n) / a
 });
 
 // For testing from the console.
-window.bv = {
-  load, light, again, game, save, LEVELS,
+let script = [];
+function act() {
+  while (mode === 'run' && script.length && script[0][0] <= sim.tick) {
+    const [, what, a, b, c] = script.shift();
+    if (what === 'drop') { game.dropLive({ kind: a, x: b, y: c }); drawTray(); } else if (what === 'tap') game.tapGadget(a); else game.throwSpark(a, b);
+  }
+}
+const bv = window.bv = {
+  load, light, again, game, save, LEVELS, input, win: () => moves,
   get sim() { return sim; }, get mode() { return mode; }, get slow() { return slow; },
+  /** Plays the saved answer, live moves and all. */
+  replay(id) { bv.solve(id); light(); script = (level.moves || []).map((m) => [...m]); },
   solve(id) { load(id); game.pieces = level.solution.map(([kind, x, y]) => ({ kind, x, y })); game.changed(); },
   W,
   /** Stop the clock and move it on by hand, one 60th of a second at a time. */
-  frames(n) { held = true; for (let k = 0; k < n; k++) advance(1 / 60); return [mode, sim.tick, sim.booms, sim.vaults.map((v) => v.hp)]; },
+  frames(n) { held = true; for (let k = 0; k < n; k++) { act(); advance(1 / 60); } return [mode, sim.tick, sim.booms, sim.vaults.map((v) => v.hp)]; },
   release() { held = false; },
 };

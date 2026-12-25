@@ -10,7 +10,7 @@
 //   solution  one setup that wins (positions are multiples of 3), in order
 
 import {
-  EMPTY, STONE, WOOD, OIL, WATER, ICE, POWDER, FUSE, IRON, SALT, COPPER, GLASS, HEAVY,
+  EMPTY, STONE, WOOD, OIL, WATER, ICE, POWDER, FUSE, IRON, GAS, SALT, COPPER, GLASS, HEAVY,
 } from './materials.js';
 
 /** How most levels end: a cord at (x, y - 2) up and over into a small charge
@@ -455,5 +455,196 @@ export const LEVELS = [
       b.vault(78, 98, 40, 32, 700);
     },
   },
+  // ---- From here on there is something to do while it burns. ----
+  {
+    name: 'After the rain',
+    tip: "You can still drop things once I'm lit. And rain never lasts.",
+    hint: 'Light me first. When the water stops falling, lay the plank before I get there.',
+    match: [6, 40],
+    tray: ['wood'],
+    live: true,
+    solution: [],
+    moves: [[330, 'drop', 'wood', 57, 99]],
+    draw(b) {
+      b.rect(STONE, 0, 46, 26, 5); b.rect(STONE, 0, 78, 14, 5); b.rect(STONE, 0, 110, 45, 70); b.rect(STONE, 69, 110, 51, 70); b.rect(STONE, 45, 174, 24, 6);
+      b.fuse([6, 40], [6, 44], [28, 44], [28, 76], [6, 76], [6, 108], [44, 108]);
+      b.rect(IRON, 42, 40, 3, 24); b.rect(IRON, 70, 40, 3, 24); b.rect(IRON, 42, 62, 31, 3); b.rect(EMPTY, 56, 62, 2, 3); b.rect(WATER, 45, 51, 25, 11);
+      b.fuse([69, 108], [80, 108]); end(b, 80, 110);
+    },
+  },
+  {
+    name: 'Not yet',
+    tip: 'That tap is yours. Tap it. But the trench has a leak.',
+    hint: 'Open the oil too early and it all drains away. Wait until the fire is close.',
+    match: [8, 62],
+    tray: [],
+    live: true,
+    solution: [],
+    moves: [[190, 'tap', 0]],
+    draw(b) {
+      b.rect(STONE, 0, 68, 24, 5); b.rect(STONE, 0, 110, 120, 70); b.fuse([8, 62], [8, 66], [26, 66], [26, 108], [38, 108], [38, 116]);
+      b.rect(EMPTY, 38, 110, 36, 8); b.fuse([38, 108], [38, 116]); b.rect(EMPTY, 47, 118, 2, 54); b.rect(EMPTY, 34, 150, 44, 22); b.rect(WOOD, 38, 110, 4, 8);
+      b.valve(57, 82, OIL, 330, 3); b.fuse([72, 116], [72, 108], [80, 108]); end(b, 80, 110);
+    },
+  },
+  {
+    name: 'Going up',
+    tip: 'I burn down there. The next cord is up here. Hmm.',
+    hint: 'Fire climbs anything that burns, even oil that is still falling.',
+    match: [8, 90],
+    tray: [],
+    live: true,
+    solution: [],
+    moves: [[205, 'tap', 0]],
+    draw(b) {
+      b.rect(STONE, 0, 96, 36, 84); b.rect(STONE, 52, 96, 68, 84); b.rect(STONE, 36, 140, 16, 40);
+      b.fuse([8, 90], [8, 94], [34, 94], [34, 138]); b.rect(WOOD, 36, 135, 5, 5); b.valve(43, 58, OIL, 500, 3);
+      b.rect(STONE, 50, 70, 24, 4); b.fuse([48, 68], [78, 68], [78, 94], [80, 94]); end(b, 80, 96);
+    },
+  },
+  {
+    name: 'Big breath',
+    tip: 'So close! If only somebody could blow me across.',
+    hint: 'Wait until the wooden post burns, then tap the bellows.',
+    match: [8, 104],
+    tray: [],
+    live: true,
+    solution: [],
+    moves: [[230, 'tap', 0]],
+    draw(b) {
+      b.rect(STONE, 0, 110, 50, 70); b.rect(STONE, 74, 110, 46, 70); b.rect(STONE, 50, 174, 24, 6);
+      b.fuse([8, 104], [8, 108], [44, 108]); b.rect(WOOD, 44, 92, 4, 18); b.rect(STONE, 26, 84, 12, 3); b.bellows(38, 96, 1, 44, 15);
+      b.fuse([74, 88], [74, 108], [80, 108]); end(b, 80, 110);
+    },
+  },
+  {
+    name: 'Fire break',
+    tip: 'I run both ways at once. One of them is a very bad idea.',
+    hint: 'If that weight falls, the powder gets wet. Pour water on the upper cord just as the fire reaches it.',
+    match: [8, 14],
+    tray: ['water'],
+    live: true,
+    solution: [],
+    moves: [[165, 'drop', 'water', 54, 6]],
+    draw(b) {
+      b.rect(STONE, 0, 20, 18, 5); b.fuse([8, 14], [8, 18], [61, 18], [61, 58], [88, 58], [88, 64]); b.block(HEAVY, 82, 65, 14, 10, true);
+      // Roofs over the bad cord: only its upright stretch can be reached from above.
+      b.rect(STONE, 24, 14, 20, 4); b.rect(STONE, 24, 6, 3, 12); b.rect(STONE, 63, 36, 3, 18); b.rect(STONE, 63, 54, 57, 4);
+      b.rect(IRON, 74, 90, 3, 14); b.rect(IRON, 98, 90, 3, 14); b.rect(GLASS, 77, 101, 21, 3); b.rect(WATER, 77, 91, 21, 10);
+      b.rect(STONE, 0, 136, 120, 44); b.rect(STONE, 74, 132, 46, 10); b.rect(EMPTY, 28, 136, 34, 12);
+      b.fuse([20, 18], [20, 132], [14, 132], [14, 152], [68, 152], [68, 130], [76, 130]); end(b, 76, 132);
+    },
+  },
+  {
+    name: 'Hot air',
+    tip: 'There is a hole in the roof, and everything light goes up it.',
+    hint: 'Open the gas before I get up there. Once it burns, blow the flames past the hole.',
+    match: [6, 104],
+    tray: [],
+    live: true,
+    solution: [],
+    moves: [[60, 'tap', 0], [215, 'tap', 1]],
+    draw(b) {
+      b.rect(STONE, 4, 44, 50, 5); b.rect(STONE, 4, 49, 3, 6); b.rect(STONE, 68, 44, 38, 5); b.rect(STONE, 103, 49, 3, 6);
+      b.rect(STONE, 0, 126, 120, 54); b.rect(STONE, 0, 110, 18, 16);
+      b.fuse([6, 104], [6, 108], [12, 108], [12, 51], [36, 51]); b.valve(44, 118, GAS, 460, 2);
+      b.bellows(33, 58, 1, 50, 17); b.fuse([80, 50], [80, 124]); end(b, 80, 126);
+    },
+  },
+  // ---- The clock tower: Flick himself goes flying. ----
+  {
+    name: 'Flick!',
+    tip: 'My name is Flick. So: pull me back, and let go!',
+    hint: 'Pull down and to the left. The further you pull, the further the spark flies.',
+    match: [16, 98],
+    tray: [],
+    sparks: 3,
+    solution: [],
+    moves: [[50, 'throw', 380, -560]],
+    draw(b) {
+      b.rect(STONE, 0, 104, 34, 76); b.rect(STONE, 34, 172, 40, 8); b.rect(STONE, 48, 90, 8, 84); b.rect(STONE, 62, 116, 58, 64);
+      b.rect(EMPTY, 66, 116, 24, 5); b.rect(POWDER, 66, 117, 24, 4); b.rect(POWDER, 80, 110, 10, 7); b.vault(90, 99, 24, 22, 110);
+    },
+  },
+  {
+    name: 'Off the wall',
+    tip: 'I bounce. Did you know that? I found out the hard way.',
+    hint: 'You cannot hit it straight on. Throw at the far wall and let the spark come back.',
+    match: [16, 50],
+    tray: [],
+    sparks: 3,
+    solution: [],
+    moves: [[50, 'throw', 300, -400]],
+    draw(b) {
+      b.rect(STONE, 0, 56, 28, 124); b.rect(STONE, 28, 76, 50, 6); b.rect(STONE, 72, 60, 6, 22); b.rect(STONE, 112, 20, 8, 160); b.rect(STONE, 28, 130, 92, 50);
+      b.rect(EMPTY, 62, 130, 12, 4); b.rect(POWDER, 62, 131, 12, 3); b.rect(POWDER, 54, 122, 10, 12); b.rect(EMPTY, 54, 130, 8, 4); b.rect(POWDER, 54, 122, 8, 12);
+      b.vault(30, 112, 24, 22, 110);
+    },
+  },
+  {
+    name: 'Fair shares',
+    tip: 'Two dry trenches, one tap, and a tray that tips.',
+    hint: 'Fill one side, tip the tray, then fill the other. Both must be wet before I arrive.',
+    match: [6, 60],
+    tray: [],
+    live: true,
+    solution: [],
+    moves: [[45, 'tap', 0], [115, 'tap', 1]],
+    draw(b) {
+      b.rect(STONE, 0, 66, 10, 5); b.fuse([6, 60], [6, 64], [12, 64], [12, 112], [16, 112], [16, 118]);
+      b.rect(STONE, 0, 114, 120, 66); b.rect(EMPTY, 16, 114, 20, 6); b.rect(EMPTY, 50, 114, 20, 6);
+      b.fuse([16, 112], [16, 118]); b.fuse([34, 118], [34, 112], [50, 112], [50, 118]); b.fuse([68, 118], [68, 112], [74, 112]);
+      b.valve(43, 58, OIL, 280, 2); b.tilt(43, 80, 13, 1); end(b, 74, 114);
+    },
+  },
+  {
+    name: 'Air mail',
+    tip: 'I can throw over a wall. Round a corner? Not without help.',
+    hint: 'Throw over the wall. As the spark drops past the bellows, tap them.',
+    match: [12, 98],
+    tray: [],
+    sparks: 3,
+    solution: [],
+    moves: [[50, 'throw', 220, -560], [128, 'tap', 0]],
+    draw(b) {
+      b.rect(STONE, 0, 104, 30, 76); b.rect(STONE, 28, 62, 6, 118); b.rect(STONE, 34, 84, 30, 5); b.rect(STONE, 34, 158, 30, 22);
+      b.vault(34, 136, 24, 22, 110); b.rect(POWDER, 58, 144, 2, 14); b.rect(WOOD, 60, 89, 4, 69); b.rect(STONE, 64, 176, 56, 4); b.rect(WATER, 64, 168, 34, 8);
+      b.rect(STONE, 98, 138, 22, 38); b.bellows(98, 120, -1, 40, 58);
+    },
+  },
+  {
+    name: 'Snip',
+    tip: 'That gate will not open by itself. Something heavy, please.',
+    hint: 'First spark: the cord that holds the weight. Second spark: through the open gate.',
+    match: [14, 78],
+    tray: [],
+    sparks: 3,
+    solution: [],
+    moves: [[50, 'throw', 300, -540], [260, 'throw', 440, -100]],
+    draw(b) {
+      b.rect(STONE, 0, 84, 26, 96); b.rect(STONE, 26, 140, 94, 40); b.rect(STONE, 40, 8, 26, 5); b.fuse([52, 13], [52, 46]); b.block(HEAVY, 46, 47, 14, 10, true);
+      b.plate(44, 140, 18, [84, 100, 3, 24]); b.rect(STONE, 82, 60, 38, 40); b.rect(STONE, 84, 124, 36, 16);
+      b.rect(POWDER, 87, 120, 9, 4); b.rect(POWDER, 90, 112, 6, 8); b.vault(96, 102, 22, 22, 90);
+    },
+  },
+  {
+    name: 'Grand opening',
+    tip: 'Taps, trays, wind and me. The whole orchestra.',
+    hint: 'Tip the tray before you open the tap. Light the oil, let the post catch, then blow.',
+    match: [12, 44],
+    tray: [],
+    sparks: 3,
+    solution: [],
+    moves: [[45, 'tap', 1], [55, 'tap', 0], [130, 'throw', 260, -200], [330, 'tap', 2]],
+    draw(b) {
+      b.rect(STONE, 0, 50, 22, 5); b.valve(48, 40, OIL, 300, 2); b.tilt(48, 66, 13, -1);
+      b.rect(STONE, 0, 110, 72, 70); b.rect(EMPTY, 20, 110, 24, 60); b.rect(EMPTY, 52, 110, 16, 5);
+      b.rect(WOOD, 68, 94, 4, 21); b.rect(STONE, 72, 0, 4, 88); b.rect(STONE, 44, 88, 14, 3); b.bellows(56, 101, 1, 38, 15);
+      b.rect(STONE, 72, 174, 14, 6); b.rect(STONE, 86, 110, 34, 70); b.rect(POWDER, 86, 96, 8, 14); b.vault(94, 86, 24, 24, 110);
+    },
+  },
 ];
-LEVELS.forEach((l, k) => { l.id = k + 1; });
+LEVELS.forEach((l, k) => {
+  l.id = k + 1;
+  if (l.moves) l.par = l.solution.length + l.moves.length;    // three stars: no move wasted
+});

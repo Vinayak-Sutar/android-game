@@ -87,6 +87,13 @@ export const sfx = {
     lastHiss = ctx.currentTime;
     hush(0.16, { vol: 0.1, from: 4200 + Math.random() * 3000, to: 8000, type: 'highpass' });
   },
+  valve(on) { for (let k = 0; k < 3; k++) tone(300 + k * 60, 0.06, { type: 'square', vol: 0.045, to: 260 + k * 60, at: k * 0.05 }); hush(on ? 0.9 : 0.2, { vol: 0.14, from: 500, to: on ? 1600 : 200, type: 'bandpass', q: 1.2, at: 0.1 }); buzz([10, 20, 10]); },
+  dry() { for (let k = 0; k < 3; k++) tone(620 - k * 90, 0.08, { vol: 0.09, to: 900 - k * 90, at: k * 0.14 }); },
+  puff() { hush(0.42, { vol: 0.36, from: 380, to: 1500, type: 'bandpass', q: 0.9 }); tone(150, 0.2, { vol: 0.16, to: 80 }); buzz(24); },
+  clack() { tone(240, 0.09, { type: 'square', vol: 0.09, to: 130 }); hush(0.06, { vol: 0.24, from: 2600 }); tone(160, 0.12, { type: 'triangle', vol: 0.2, to: 90, at: 0.06 }); buzz(18); },
+  fling() { hush(0.24, { vol: 0.22, from: 700, to: 3800, type: 'bandpass', q: 1.4 }); tone(260, 0.16, { type: 'triangle', vol: 0.14, to: 760 }); buzz(16); },
+  bounce() { tone(760 + Math.random() * 200, 0.07, { type: 'triangle', vol: 0.12, to: 420 }); buzz(5); },
+  land() { hush(0.28, { vol: 0.2, from: 3000, to: 900, type: 'bandpass' }); },
   no() { tone(170, 0.14, { type: 'square', vol: 0.06, to: 110 }); },
   match() { hush(0.35, { vol: 0.22, from: 3200, to: 900, type: 'bandpass' }); buzz(10); },
   catches() {

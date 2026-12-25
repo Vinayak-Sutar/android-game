@@ -134,9 +134,77 @@ def lab():
     print('stripe pair', side)
     save(sheet, 'mats2', q=84)
 
+def gadgets():
+    """Things to tap: wheel, pipe mouth, bellows, tray and its hinge. Drawn here until painted ones exist."""
+    from PIL import ImageDraw, ImageFilter
+    S = 4                                                     # drawn four times too big, then shrunk
+    INK = (46, 22, 40, 255)
+    def sheet(w, h): im = Image.new('RGBA', (w * S, h * S)); return im, ImageDraw.Draw(im)
+    def box(*v): return [q * S for q in v]
+    def shade(im, top=70, low=80):
+        """Light from above, dark below, inside whatever is painted."""
+        a = np.asarray(im).astype(np.float32); h = a.shape[0]
+        k = np.linspace(1, -1, h)[:, None, None]
+        a[..., :3] = np.clip(a[..., :3] + np.where(k > 0, k * top, k * low), 0, 255) * (a[..., :3].sum(-1, keepdims=True) > 150) + a[..., :3] * (a[..., :3].sum(-1, keepdims=True) <= 150)
+        return Image.fromarray(a.astype(np.uint8))
+    def done(im, n): save(np.asarray(im.resize((im.width // S, im.height // S), Image.LANCZOS)), n)
+    import math
+    # wheel
+    im, d = sheet(180, 180); c = 90
+    d.ellipse(box(4, 4, 176, 176), fill=INK); d.ellipse(box(12, 12, 168, 168), fill=(232, 58, 60, 255)); d.ellipse(box(22, 18, 150, 146), outline=(255, 150, 130, 255), width=5 * S)
+    d.ellipse(box(40, 40, 140, 140), fill=INK)
+    hole = Image.new('L', im.size, 255); hd = ImageDraw.Draw(hole); hd.ellipse(box(48, 48, 132, 132), fill=0)
+    im.putalpha(Image.fromarray(np.minimum(np.asarray(hole), np.asarray(im.getchannel('A'))))); d = ImageDraw.Draw(im)
+    for w, col in ((30, INK), (16, (232, 58, 60, 255))):
+        for t in (0, 60, 120):
+            x, y = math.cos(math.radians(t)) * 56, math.sin(math.radians(t)) * 56
+            d.line(box(c - x, c - y, c + x, c + y), fill=col, width=w * S)
+    d.ellipse(box(62, 62, 118, 118), fill=INK); d.ellipse(box(69, 69, 111, 111), fill=(255, 200, 66, 255)); d.ellipse(box(76, 73, 96, 91), fill=(255, 240, 176, 255))
+    done(shade(im, 30, 60), 'g-wheel')
+    # pipe mouth, opening down
+    im, d = sheet(200, 150)
+    d.rounded_rectangle(box(44, 2, 156, 112), 14 * S, fill=INK); d.rounded_rectangle(box(52, 10, 148, 108), 8 * S, fill=(214, 122, 66, 255)); d.rectangle(box(62, 10, 78, 108), fill=(255, 196, 138, 255)); d.rectangle(box(126, 10, 140, 108), fill=(150, 72, 40, 255))
+    d.rounded_rectangle(box(20, 96, 180, 148), 16 * S, fill=INK); d.rounded_rectangle(box(28, 104, 172, 140), 10 * S, fill=(255, 200, 66, 255)); d.rounded_rectangle(box(40, 108, 160, 118), 5 * S, fill=(255, 240, 176, 255))
+    done(im, 'g-pipe')
+    # bellows, blowing right
+    im, d = sheet(320, 220)
+    d.polygon(box(210, 88, 312, 100, 312, 124, 210, 134), fill=INK); d.polygon(box(214, 97, 304, 107, 304, 117, 214, 125), fill=(255, 200, 66, 255))
+    d.polygon(box(40, 26, 222, 84, 222, 138, 40, 194), fill=INK)
+    for k in range(5):
+        y = 40 + k * 30
+        d.polygon(box(52, y, 214, 92 + k * 8, 214, 98 + k * 8, 52, y + 24), fill=((176, 70, 58, 255), (140, 48, 46, 255))[k % 2])
+    for (x0, y0, x1, y1) in ((6, 30, 226, 96), (6, 190, 226, 126)):
+        d.line(box(x0 + 12, y0, x1, y1), fill=INK, width=34 * S); d.ellipse(box(x0, y0 - 20, x0 + 40, y0 + 20), fill=INK); d.ellipse(box(x1 - 17, y1 - 17, x1 + 17, y1 + 17), fill=INK)
+        d.line(box(x0 + 16, y0, x1, y1), fill=(222, 150, 78, 255), width=20 * S); d.ellipse(box(x0 + 8, y0 - 11, x0 + 30, y0 + 11), fill=(255, 200, 66, 255))
+        d.line(box(x0 + 40, y0 + (6 if y0 < 100 else -14), x1 - 6, y1 - 4), fill=(255, 200, 130, 255), width=4 * S)
+    d.ellipse(box(206, 88, 250, 134), fill=INK); d.ellipse(box(213, 95, 243, 127), fill=(255, 200, 66, 255)); d.ellipse(box(218, 98, 230, 108), fill=(255, 240, 176, 255))
+    done(im, 'g-bellows')
+    # tray and hinge
+    im, d = sheet(400, 56)
+    d.rounded_rectangle(box(0, 0, 400, 56), 22 * S, fill=INK); d.rounded_rectangle(box(8, 8, 392, 48), 15 * S, fill=(128, 142, 176, 255)); d.rounded_rectangle(box(16, 11, 384, 22), 6 * S, fill=(206, 218, 240, 255)); d.rounded_rectangle(box(16, 38, 384, 46), 4 * S, fill=(84, 94, 128, 255))
+    for x in (34, 110, 290, 366): d.ellipse(box(x - 8, 20, x + 8, 36), fill=(255, 200, 66, 255), outline=INK, width=3 * S)
+    done(im, 'g-tray')
+    im, d = sheet(96, 96)
+    d.ellipse(box(2, 2, 94, 94), fill=INK); d.ellipse(box(11, 11, 85, 85), fill=(255, 200, 66, 255)); d.ellipse(box(22, 16, 62, 46), fill=(255, 238, 170, 255)); d.arc(box(28, 28, 68, 68), 200, 520, fill=(150, 84, 20, 255), width=8 * S); d.polygon(box(60, 22, 80, 40, 56, 46), fill=(150, 84, 20, 255))
+    done(im, 'g-hinge')
+
+def amber():
+    """The oil flask was painted purple. Oil is honey now, so its purples turn."""
+    import colorsys
+    p = os.path.join(OUT, 'p-oil.webp'); src = art('77b412fa'); a = cells('77b412fa', 3, 2)[1]
+    s = 200 / max(a.shape[:2]); im = Image.fromarray(a).resize((round(a.shape[1] * s), round(a.shape[0] * s)), Image.LANCZOS)
+    rgb = np.asarray(im).astype(np.float32); hsv = np.asarray(im.convert('RGB').convert('HSV')).astype(np.float32)
+    h, sat, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    hit = (h > 165) & (h < 232) & (sat > 60)
+    h2 = np.where(hit, 23 + (h - 200) * .12, h); s2 = np.where(hit, np.clip(sat * 1.18, 0, 250), sat); v2 = np.where(hit, np.clip(v * 1.06, 0, 255), v)
+    out = np.asarray(Image.fromarray(np.stack([h2, s2, v2], -1).astype(np.uint8), 'HSV').convert('RGB'))
+    save(np.dstack([out, rgb[..., 3].astype(np.uint8)]), 'p-oil')
+
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
+    if 'gadgets' in sys.argv: gadgets(); amber(); sys.exit()
     lab()
+    gadgets()
     if 'new' in sys.argv: sys.exit()
     # Flick: one scale for all four, so he does not change size between moods.
     flick = cells('567e9389', 2, 2)
@@ -148,6 +216,7 @@ if __name__ == '__main__':
     save(biggest(key(art('5232d515'))), 'logo', height=560)
     for a, n in zip(cells('77b412fa', 3, 2), ['p-powder', 'p-oil', 'p-water', 'p-ice', 'p-wood', 'p-stone']):
         s = 200 / max(a.shape[:2]); save(a, n, size=(round(a.shape[1]*s), round(a.shape[0]*s)))
+    amber()
     for a, n in zip(cells('fafda63e', 3, 2), ['star', 'bar', 'gem', 'coin1', 'coin2', 'coin3']):
         save(a, n, height=160 if n == 'star' else 96)
     for part, n in (('a9684b13', 'bg-bank'), ('f7af8bb3', 'bg-ice'), ('ee6f3299', 'bg-gold')):

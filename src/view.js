@@ -58,6 +58,8 @@ export const WORLDS = [
   { id: 'ice', name: 'Frozen Tunnel', from: 7, to: 12, tint: [0.72, 1.05, 1.16] },
   { id: 'lab', name: "Alchemist's Lab", from: 13, to: 18, tint: [0.80, 1.12, 0.86] },
   { id: 'gold', name: 'Treasure Hall', from: 19, to: 24, tint: [1.3, 0.94, 1.02] },
+  { id: 'boiler', name: 'Boiler Room', from: 25, to: 30, tint: [1.18, 0.86, 0.72] },
+  { id: 'clock', name: 'Clock Tower', from: 31, to: 36, tint: [0.86, 0.9, 1.3] },
 ];
 export const worldOf = (id) => WORLDS.find((w) => id >= w.from && id <= w.to) || WORLDS[0];
 
@@ -76,16 +78,22 @@ export function feet(level) {
   return { x: Math.max(6, level.match[0]), y: ground.get(level.id) };
 }
 
-function drawFlick(s, mood, time) {
+function drawFlick(s, mood, time, aim) {
   const f = feet(s.level);
   let name = 'flick-idle';
   let y = 0;
   let squash = Math.sin(time * 3) * 0.018;
   let rot = 0;
   let x = 0;
-  if (mood === 'run') {
+  if (aim) {                                     // leaning back, wound up
     name = 'flick-lit';
-    if (s.tick < 40) {                         // up, and down onto the cord
+    const pull = Math.hypot(aim.vx, aim.vy) / 700;
+    rot = -Math.sign(aim.vx || 1) * 0.5 * pull;
+    x = -(aim.vx / 700) * 3.2;
+    squash = -0.12 * pull + Math.sin(time * 40) * 0.012 * pull;
+  } else if (mood === 'run') {
+    name = 'flick-lit';
+    if (s.tick < 40 && !s.level.sparks) {                         // up, and down onto the cord
       const t = s.tick / 40;
       y = -Math.sin(Math.PI * t) * 9;
       squash = t < 0.12 ? -0.14 : t > 0.9 ? -0.12 : 0.1;
@@ -124,6 +132,167 @@ function vaultFront(v, s) {
   const z = face(v) * (1 + jolt * 0.05);
   gl.put('vault', x, y, z, z, 0, 1 + jolt * 0.8);
   if (hurt > 0.02) gl.put('vault-hurt', x, y, z, z, 0, 1 + jolt * 0.8, 1, 1, Math.min(1, 0.35 + hurt));
+}
+
+// --- things to tap ------------------------------------------------------------------------
+
+/** Where a gadget is tapped: its wheel, its body or its hinge. */
+export function handle(g) {
+  if (g.type === 'valve') return { x: g.x + 0.5, y: g.y + (g.up ? 9 : -9) };
+  if (g.type === 'bellows') return { x: g.x - g.dir * 9, y: g.y };
+  return { x: g.x + 0.5, y: g.y + 1.5 };
+}
+
+let turned = new Map();                        // gadget -> how it is drawn just now, easing to how it is
+let shaken = { k: -1, t: -9 };
+/** A gadget that cannot be used yet shakes its head. */
+export function wiggle(k, time) { shaken = { k, t: time }; }
+
+function drawGadgets(s, mood, time, dt) {
+  s.gads.forEach((g, k) => {
+    const want = g.type === 'valve' ? (g.on ? 1 : 0) : g.type === 'bellows' ? (g.on ? 1 : 0) : g.side;
+    const was = turned.get(g) ?? want;
+    const now = was + (want - was) * (1 - Math.exp(-dt * (g.type === 'bellows' && !g.on ? 6 : 16)));
+    turned.set(g, now);
+    const since = time - shaken.t;
+    const no = shaken.k === k && since < 0.4 ? Math.sin(since * 46) * (0.4 - since) * 0.7 : 0;
+    const at = handle(g);
+    const ready = mood === 'run' && !(g.type === 'valve' && !g.left) && !(g.type === 'bellows' && (g.on || s.tick < g.t));
+    const beat = ready ? 1 + 0.05 * Math.sin(time * 6 + k) : 1;
+    const hot = ready ? 1.12 + 0.12 * Math.sin(time * 6 + k) : 1;
+    if (g.type === 'valve') {
+      const spent = g.left ? 1 : 0.55;
+      gl.put('g-pipe', g.x + 0.5, g.y + (g.up ? 4 : -3.2), 13.6, 10.2, g.up ? Math.PI : 0, 1, 1, 1);
+      gl.put('g-wheel', at.x, at.y, 12.5 * beat, 12.5 * beat, now * 2.6 + no + (g.on ? time * 0.6 : 0), hot * spent, spent, spent);
+    } else if (g.type === 'bellows') {
+      const w = 21; const h = 14.4 * (1 - 0.52 * now) * beat;
+      gl.put('g-bellows', g.x - g.dir * (w / 2 - 1), at.y, w * g.dir, h, no * g.dir, hot);
+    } else {
+      gl.put('g-tray', at.x, at.y, (2 * g.half + 1) * 1.14, 4.4, Math.atan(0.5) * now + no * 0.5);
+      gl.put('g-hinge', at.x, at.y, 8.4 * beat, 8.4 * beat, now * 1.4 + no, hot);
+    }
+  });
+}
+
+/** Is a thrown spark in front of a bellows that is ready to blow? */
+export const inWind = (s) => s.gads.some((g) => g.type === 'bellows' && !g.on && s.tick >= g.t
+  && s.embers.some((e) => !e.rest && Math.abs((e.y >> 8) - g.y) <= g.tall / 2 + 6 && ((e.x >> 8) - g.x) * g.dir > 0 && ((e.x >> 8) - g.x) * g.dir < g.reach));
+
+let winds = [];
+/** A gust, drawn as streaks that run ahead of it. */
+export function puff(g) {
+  gl.gust(g);
+  for (let k = 0; k < 16; k++) winds.push({ x: g.x, y: g.y + R(-g.tall / 2, g.tall / 2), dir: g.dir, to: g.reach * R(0.75, 1), t: -k * 0.018, len: R(7, 15), bend: R(-2, 2) });
+}
+
+function drawWinds(dt) {
+  ctx.lineCap = 'round';
+  winds = winds.filter((w) => {
+    w.t += dt * 2.6;
+    if (w.t <= 0) return true;
+    const head = Math.min(1, w.t) * w.to;
+    const tail = Math.max(0, head - w.len * (1 - Math.max(0, w.t - 1)));
+    ctx.strokeStyle = `rgba(235,245,255,${0.55 * Math.max(0, 1 - Math.max(0, w.t - 0.6) / 0.7)})`;
+    ctx.lineWidth = 0.7;
+    ctx.beginPath(); ctx.moveTo(w.x + w.dir * tail, w.y);
+    ctx.quadraticCurveTo(w.x + (w.dir * (head + tail)) / 2, w.y + w.bend, w.x + w.dir * head, w.y);
+    ctx.stroke();
+    return w.t < 1.3;
+  });
+}
+
+// --- sparks Flick throws -------------------------------------------------------------------
+
+let trail = [];                                // the last throw, left on the board to learn from
+let watched = null;
+export function forget() { trail = []; watched = null; turned = new Map(); }
+export function threw(e) { trail = [[e.x / 256, e.y / 256]]; watched = e; }
+export function scrape(e) { for (let k = 0; k < 7; k++) spark(e.x, e.y, R(-45, 45), R(-55, 10), R(0.2, 0.5), k & 1 ? '#fff0b8' : '#ff9a3c', 0.8); }
+
+function drawEmbers(s, time) {
+  if (watched && s.embers.includes(watched) && !watched.rest) {
+    const [x, y] = trail[trail.length - 1];
+    if (trail.length < 90 && Math.hypot(watched.x / 256 - x, watched.y / 256 - y) > 3.4) trail.push([watched.x / 256, watched.y / 256]);
+  } else watched = null;
+  ctx.fillStyle = '#ffe3a6';
+  trail.forEach(([x, y], k) => { ctx.globalAlpha = 0.42 - 0.2 * (k / trail.length); ctx.beginPath(); ctx.arc(x, y, 0.62, 0, 7); ctx.fill(); });
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'lighter';
+  for (const e of s.embers) {
+    const x = e.x / 256; const y = e.y / 256;
+    const dim = e.rest ? e.rest / 50 : 1;
+    const r = (5.4 + Math.sin(time * 30) * 0.5) * dim + 0.6;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(255,252,225,1)'); g.addColorStop(0.22, 'rgba(255,205,90,.95)'); g.addColorStop(0.5, 'rgba(255,110,30,.4)'); g.addColorStop(1, 'rgba(255,60,10,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+    if (!e.rest && Math.random() < 0.6) spark(x, y, R(-8, 8) - e.vx * 0.02, R(-8, 8) - e.vy * 0.02, R(0.15, 0.4), '#ffb648', 0.7);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+/** The first moment of the arc, and no more. Where it lands is the puzzle. */
+function drawAim(s, a, time) {
+  const f = feet(s.level);
+  let x = s.level.match[0] + 0.5;
+  let y = s.level.match[1] - 1500 / 256;
+  let vy = a.vy;
+  const pull = Math.hypot(a.vx, a.vy) / 700;
+  ctx.fillStyle = '#fff3cf';
+  for (let t = 1; t <= 18; t++) {
+    vy += 14; x += a.vx / 256; y += vy / 256;
+    if ((t + ((time * 14) | 0)) % 3) continue;
+    ctx.globalAlpha = 1 - t / 24;
+    ctx.beginPath(); ctx.arc(x, y, 1.15 - t * 0.03, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  // How hard: a ring round Flick that fills.
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 2.2; ctx.strokeStyle = 'rgba(20,8,44,.55)';
+  ctx.beginPath(); ctx.arc(f.x, f.y - 9, 12, 0, 7); ctx.stroke();
+  ctx.lineWidth = 1.4; ctx.strokeStyle = pull > 0.97 ? '#ff7a4a' : '#ffcb45';
+  ctx.beginPath(); ctx.arc(f.x, f.y - 9, 12, -1.57, -1.57 + 6.283 * pull); ctx.stroke();
+}
+
+/** The throws left, as little flames over Flick's head. */
+function drawLeft(s, mood) {
+  if (!s.level.sparks || mood === 'won') return;
+  const f = feet(s.level);
+  for (let k = 0; k < s.level.sparks; k++) {
+    const x = f.x + (k - (s.level.sparks - 1) / 2) * 5;
+    const y = f.y - 25;
+    const lit = k < s.sparks;
+    ctx.beginPath();
+    ctx.moveTo(x, y - 3); ctx.quadraticCurveTo(x + 2.6, y, x, y + 2); ctx.quadraticCurveTo(x - 2.6, y, x, y - 3);
+    ctx.lineWidth = 1.1; ctx.strokeStyle = 'rgba(40,14,30,.8)'; ctx.stroke();
+    ctx.fillStyle = lit ? '#ffb02e' : 'rgba(255,255,255,.16)'; ctx.fill();
+  }
+}
+
+/** A bought hint with a moment to it: a gold ring closes on the spot, and then is the time. */
+function drawMove(s, h, time) {
+  const [, what, a, b, c] = h.move;
+  let x; let y;
+  if (what === 'drop') { x = b; y = c; drawHint(s, { kind: a, x, y, n: 0 }, time); } else if (what === 'tap') ({ x, y } = handle(s.gads[a])); else {
+    const f = feet(s.level);
+    x = f.x; y = f.y - 9;
+    drawAim(s, { vx: a, vy: b }, time);
+  }
+  const near = h.run ? Math.max(0, Math.min(1, h.wait / 110)) : 0.5 + 0.2 * Math.sin(time * 3);
+  const now = h.run && Math.abs(h.wait) < 16;
+  ctx.lineWidth = 1.5; ctx.strokeStyle = now ? '#fff' : '#ffcb45';
+  ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.stroke();
+  ctx.lineWidth = 1; ctx.strokeStyle = `rgba(255,214,90,${1 - near * 0.7})`;
+  ctx.beginPath(); ctx.arc(x, y, 9 + near * 26, 0, 7); ctx.stroke();
+  if (h.n) {
+    ctx.fillStyle = '#ffcb45'; ctx.beginPath(); ctx.arc(x - 8, y - 8, 3.8, 0, 7); ctx.fill();
+    ctx.fillStyle = '#5a2503'; ctx.font = `900 5.4px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText(String(h.n), x - 8, y - 6.1);
+  }
+  if (!now) return;
+  ctx.font = `900 7px ${FONT}`; ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.lineWidth = 2.4; ctx.strokeStyle = '#3a1020';
+  const up = y > 24 ? y - 13 : y + 18;
+  x = Math.max(15, Math.min(W - 15, x));
+  ctx.strokeText('NOW', x, up); ctx.fillStyle = '#ffe08a'; ctx.fillText('NOW', x, up);
 }
 
 // --- what is in the hand ------------------------------------------------------------------
@@ -254,7 +423,7 @@ export function smash(e) {
   }
 }
 export function thud(e) {
-  cam.shake = Math.min(9, cam.shake + 4);
+  cam.shake = Math.min(9, cam.shake + (e.soft ? 0.8 : 4));
   for (let k = 0; k < 12; k++) spark(e.x + R(-7, 7), e.y, R(-40, 40), R(-30, -4), R(0.2, 0.5), '#cdbfe6', 1);
 }
 export function press(e) { rings.push({ x: e.x, y: e.y, r: 3, to: 22, t: 0, col: '130,255,160' }); }
@@ -274,7 +443,7 @@ export function count(text, x, y, col = '#fff', big = 1) {
 }
 
 export function clearFx() {
-  sparks = []; rings = []; floats = []; doors = []; coins = [];
+  sparks = []; rings = []; floats = []; doors = []; coins = []; winds = []; watched = null;
   cam.shake = 0; cam.flash = 0;
   gl.calm();
 }
@@ -362,18 +531,20 @@ function aim() {
   org.y = y - hh / z + (Math.random() - 0.5) * j;
 }
 
-/** opts: { mode, ghost, hints, tapMe, died, time, dt } */
+/** opts: { mode, ghost, aim, hints, tapMe, died, time, dt } */
 export function render(s, opts) {
   const { time, dt, mode } = opts;
   aim();
   const g = opts.ghost;
-  const hints = opts.hints || [];
+  const hints = (opts.hints || []).filter((h) => !h.move);
+  const cues = (opts.hints || []).filter((h) => h.move);
   gl.draw(s, {
-    cam: org, per: org.per, time, dt, tint: worldOf(s.level.id).tint,
+    cam: org, per: org.per, time, dt, flow: opts.flow ?? dt, tint: worldOf(s.level.id).tint, wall: WORLDS.indexOf(worldOf(s.level.id)),
     behind() { for (const v of s.vaults) vaultBehind(v); },
     front() {
       for (const v of s.vaults) vaultFront(v, s);
-      drawFlick(s, mode, time);
+      drawGadgets(s, mode, time, dt);
+      drawFlick(s, mode, time, opts.aim);
       for (const h of hints) gl.put(`p-${h.kind}`, h.x, h.y, HELD[h.kind][0], HELD[h.kind][1], 0, 1, 1, 1, 0.55 + 0.2 * Math.sin(time * 4));
       if (g) drawHeld(g, time);
       flying(dt);
@@ -386,6 +557,11 @@ export function render(s, opts) {
   ctx.setTransform(q, 0, 0, q, -org.x * q, -org.y * q);
   if (opts.tapMe) drawTapMe(s.level, time);
   for (const h of hints) drawHint(s, h, time);
+  drawLeft(s, mode);
+  if (s.level.sparks) drawEmbers(s, time);
+  for (const h of cues) drawMove(s, h, time);
+  if (opts.aim) drawAim(s, opts.aim, time);
+  drawWinds(dt);
   if (g && g.at) drawShadow(s, g.kind, g.at.x, g.at.y, time);
   if (opts.died >= 0) drawDied(opts.died, time);
   drawFx(dt);

@@ -1,9 +1,9 @@
 // The pixel world on its own: same setup, same ending; nothing leaks; fast.
 //   node tools/check-sim.mjs
 
-import { createSim, step, hash, fork, addPiece, settle, pourStep, SNAP, W, H } from '../src/sim.js';
+import { createSim, step, hash, fork, addPiece, settle, pourStep, doMove, dropLive, tapGadget, fling, SNAP, W, H } from '../src/sim.js';
 import { LEVELS } from '../src/levels.js';
-import { EMPTY, STONE, WOOD, OIL, WATER, ICE, POWDER, FUSE, GAS, SALT, COPPER, GLASS, HEAVY, GATE, IRON } from '../src/materials.js';
+import { EMPTY, STONE, WOOD, FIRE, OIL, WATER, ICE, POWDER, FUSE, GAS, SALT, COPPER, GLASS, HEAVY, GATE, IRON } from '../src/materials.js';
 
 let bad = 0;
 const ok = (name, pass, note = '') => { if (!pass) bad++; console.log(`${pass ? 'ok  ' : 'FAIL'} ${name}${note ? '  ' + note : ''}`); };
@@ -15,7 +15,9 @@ const run = (s, n) => { for (let k = 0; k < n; k++) { step(s); s.events.length =
   let same = true;
   for (const l of LEVELS) {
     const p = l.solution.map(([kind, x, y]) => ({ kind, x, y }));
-    if (hash(run(createSim(l, p), 700)) !== hash(run(fork(createSim(l, p)), 700))) same = false;
+    // Live levels are played with their moves, once straight and once on a copy.
+    const play = (s) => { const m = [...(l.moves || [])]; while (s.tick < 700 && s.state === 'run') { while (m.length && m[0][0] <= s.tick) doMove(s, m.shift()); step(s); s.events.length = 0; } return hash(s); };
+    if (play(createSim(l, p)) !== play(fork(createSim(l, p)))) same = false;
   }
   ok('same setup, same ending', same);
 }
@@ -27,6 +29,7 @@ const run = (s, n) => { for (let k = 0; k < n; k++) { step(s); s.events.length =
   let r = 12345;
   const rnd = (n) => { r = (r * 16807) % 2147483647; return r % n; };
   for (const l of LEVELS) {
+    if (!l.tray.length) continue;
     const base = createSim(l);
     for (let k = 0; k < 25; k++) {
       const p = { kind: l.tray[rnd(l.tray.length)], x: rnd(W / SNAP) * SNAP, y: rnd(H / SNAP) * SNAP };
@@ -121,6 +124,49 @@ const run = (s, n) => { for (let k = 0; k < n; k++) { step(s); s.events.length =
   const top = (s) => (s.mat.indexOf(OIL) / W) | 0;
   const stones = [120, 111, 102].map((y) => ({ kind: 'stone', x: 57, y }));
   ok('stone raises the oil', top(createSim(l, stones)) <= 120 && count(createSim(l, stones), OIL) === 31 * 27, `${top(createSim(l))} to ${top(createSim(l, stones))}`);
+}
+{ // Things to do while it burns.
+  const yard = (draw, extra) => { const s = lab((b) => { b.rect(STONE, 0, 150, 120, 10); draw(b); }, { live: true, ...extra }); run(s, 41); return s; };
+  const v = yard((b) => b.valve(40, 60, WATER, 50, 2));
+  run(v, 60);
+  const shut = count(v, WATER);
+  tapGadget(v, 0); run(v, 10); tapGadget(v, 0);
+  const some = v.gads[0].left;
+  run(v, 60);
+  const held = v.gads[0].left === some && some < 50;
+  tapGadget(v, 0); run(v, 60);
+  ok('valves open, close and run dry', shut === 0 && held && count(v, WATER) === 50 && !tapGadget(v, 0), `${some} left when shut`);
+
+  const g = yard((b) => { b.bellows(20, 100, 1, 40, 13); b.rect(STONE, 20, 90, 70, 4); b.rect(GAS, 26, 96, 6, 6); });
+  tapGadget(g, 0); run(g, 12);
+  const far = g.mat.reduce((m, c, i) => (c === GAS ? Math.max(m, i % W) : m), 0);
+  ok('bellows push gas, and rest between puffs', far > 44 && !tapGadget(g, 0) && (run(g, 40), tapGadget(g, 0)), `reached ${far}`);
+  const w = yard((b) => { b.bellows(20, 100, 1, 40, 13); b.rect(IRON, 40, 80, 2, 40); b.rect(STONE, 20, 90, 70, 4); b.rect(GAS, 26, 96, 6, 6); });
+  tapGadget(w, 0); run(w, 20);
+  ok('no wind through walls', !w.mat.some((c, i) => c === GAS && i % W > 41));
+
+  const side = (tap) => { const s = yard((b) => { b.tilt(60, 100, 13, 1); b.rect(STONE, 59, 104, 3, 46); }); if (tap) tapGadget(s, 0); for (let k = 0; k < 40; k++) { s.mat[70 * W + 60] = WATER; run(s, 3); } run(s, 14); let l = 0; let r = 0; s.mat.forEach((c, i) => { if (c === WATER && i < 148 * W) return; if (c === WATER) { if (i % W < 60) l++; else r++; } }); return [l, r]; };
+  ok('trays send things one way, then the other', side(false)[0] === 0 && side(true)[1] === 0, `${side(false)} and ${side(true)}`);
+  const t = yard((b) => { b.tilt(60, 100, 13, 1); b.rect(OIL, 50, 80, 20, 5); });
+  run(t, 20);
+  const iron = count(t, IRON);
+  for (let k = 0; k < 9; k++) { tapGadget(t, 0); run(t, 5); }
+  ok('a tipping tray loses nothing', count(t, OIL) === 100 && count(t, IRON) === iron, `${count(t, OIL)} oil`);
+
+  const e = yard((b) => { b.rect(WOOD, 90, 70, 6, 80); }, { sparks: 2, match: [20, 100] });
+  const threw = fling(e, 420, -300);
+  run(e, 90);
+  ok('a thrown spark lights wood', threw && e.sparks === 1 && e.mat.some((c, i) => c === FIRE || (c === WOOD && e.aux[i])));
+  const h = yard((b) => { b.rect(STONE, 60, 140, 60, 10); b.rect(WATER, 60, 134, 60, 6); }, { sparks: 1, match: [20, 100] });
+  fling(h, 420, -300); run(h, 160);
+  ok('water puts a spark out, and then it is over', h.doused > 0 && h.embers.length === 0 && h.state === 'lost', h.state);
+
+  const d = yard((b) => { b.rect(WATER, 40, 140, 30, 10); });
+  const wet = count(d, WATER);
+  const fits = dropLive(d, { kind: 'wood', x: 60, y: 90 }, 1);
+  const inWall = dropLive(d, { kind: 'wood', x: 60, y: 156 }, 2);
+  run(d, 200);
+  ok('pieces dropped live fall and stay whole', fits && !inWall && count(d, WOOD) === 132 && count(d, WATER) === wet, `${count(d, WOOD)} wood, ${count(d, WATER)} of ${wet} water`);
 }
 { // Speed, on the busiest level.
   const l = LEVELS[9];
