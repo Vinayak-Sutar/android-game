@@ -485,7 +485,7 @@ function hear(e) {
   switch (e.t) {
     case 'boom':
       view.boom(e);
-      sfx.boom(e.n, slow.rate < 0.6);
+      sfx.boom(e.n);
       if (sim.booms > 1) view.count(`x${sim.booms}`, e.x, Math.max(16, e.y - 12), '#ffe08a', Math.min(1.5, 0.8 + sim.booms * 0.06));
       break;
     case 'near':
@@ -500,14 +500,14 @@ function hear(e) {
       slow.until = time + 0.75; slow.want = 0.3; slow.hold = false; slow.next = time + 1.2;
       sfx.open();
       break;
-    case 'chip': view.chips(e.i); break;
+    case 'chip': view.chips(e.i); sfx.chip(); break;
     case 'smash': view.smash(e); sfx.smash(); break;
     case 'thud': view.thud(e); sfx.thud(); break;
     case 'press': view.press(e); sfx.press(); break;
     case 'fizz': view.fizz(e.i); sfx.fizz(); break;
     case 'catch': if (e.m !== POWDER) sfx.catches(); break;
     case 'hiss': view.hiss(e.i, time); sfx.hiss(); break;
-    case 'melt': sfx.hiss(); break;
+    case 'melt': sfx.drip(); break;
     case 'match': sfx.match(); break;
     case 'valve': sfx.valve(e.on); break;
     case 'bellows': sfx.puff(); view.puff(sim.gads[e.k]); break;

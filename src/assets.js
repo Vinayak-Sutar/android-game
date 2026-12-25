@@ -1,5 +1,8 @@
-// Every picture the game loads, made from art/ by tools/make-art.py.
-// update.js also reads this list, so a force refresh renews the pictures too.
+// Every picture the game loads, made from art/ by tools/make-art.py, and the
+// sounds, made by tools/make-sfx.py. update.js also reads this list, so a force
+// refresh renews them too.
+
+import { STAMP } from './sfx-map.js';
 
 export const SPRITES = [
   'vault', 'vault-hurt', 'vault-open', 'vault-door', 'coin1', 'coin2', 'coin3',
@@ -25,7 +28,8 @@ export const PAGES = ['logo', 'star', 'bar', 'gem', 'bg-bank', 'bg-ice', 'bg-lab
   'flick-blow', 'ui-ribbon', 'ui-red', 'ui-round', 'ui-square', 'ui-glove', 'ui-glass', 'ui-lock'];
 
 export const urlOf = (name) => new URL(`../assets/${name}.webp`, import.meta.url).href;
-export const ALL = [...SPRITES, ...TEXTURES, ...PAGES].map(urlOf);
+export const SOUNDS = new URL(`../assets/sfx.mp3?v=${STAMP}`, import.meta.url).href;
+export const ALL = [...[...SPRITES, ...TEXTURES, ...PAGES].map(urlOf), SOUNDS];
 
 export const pics = {};
 

@@ -10,5 +10,6 @@ Play: https://vinayak-sutar.github.io/android-game/
 - `node tools/check-sim.mjs` tests the pixel world.
 - `node tools/check-levels.mjs` plays every level: doing nothing must lose, the saved solution must win, and random setups show how forgiving a level is.
 - `python tools/make-art.py` cuts the pictures in `assets/` out of the originals in `art/` (not in the repo).
+- `python tools/make-sfx.py` builds `assets/sfx.mp3` and `src/sfx-map.js` from CC0 recordings, listed in [SOUNDS.md](SOUNDS.md).
 - `src/ads.js` is the only file that knows about ads. In the browser it shows a three second stand-in.
 - After cloning, run `node tools/bump-build.mjs --install`. The hook raises the build number on each commit, so the game can tell a phone that a newer build is ready.

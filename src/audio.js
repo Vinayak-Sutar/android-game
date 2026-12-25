@@ -1,33 +1,40 @@
-// Every sound is made here, at the moment it is needed. No sound files.
-//
-// The chain climbs a scale: each explosion plays the next note up, so a long
-// chain sounds like it is going somewhere.
+// The game's sounds: real recordings, layered and levelled by tools/make-sfx.py
+// into one file, assets/sfx.mp3. Most have a few takes, and each plays at a
+// slightly different pitch, so nothing repeats itself. In a chain every bang
+// is a touch higher than the last.
+
+import { FIRE, MARK, TAKES } from './sfx-map.js';
+import { SOUNDS } from './assets.js';
 
 let ctx = null;
 let out = null;
-let noise = null;
 let muted = false;
-let step = 0;
-let lastCatch = 0;
-let lastHiss = 0;
-
-const SCALE = [0, 2, 4, 7, 9];
-const note = (n) => 196 * 2 ** ((SCALE[n % 5] + 12 * Math.floor(n / 5)) / 12);
-
-const LOUD = 2.1;
 let asked = 0;                                 // when we last asked a silent phone to go on, 0 = never
 let heard = -1;                                // the sound clock at the last tap, and when that was
 let heardAt = 0;
 
-/** Rounds off what is too loud. Deep notes gain overtones by it, and those a phone can play. */
-function warmth() {
-  const w = ctx.createWaveShaper();
-  const c = new Float32Array(1025);
-  for (let i = 0; i < c.length; i++) c[i] = Math.tanh(((i / 512) - 1) * 1.7) / Math.tanh(1.7);
-  w.curve = c;
-  return w;
+let tape = null;                               // every sound, one after the other
+let lead = 0;                                  // how much later than written they are on it
+let fetching = false;
+async function fetchTape() {
+  if (tape || fetching) return;
+  fetching = true;
+  try {
+    const bytes = await (await fetch(SOUNDS)).arrayBuffer();
+    const Off = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const got = await new Promise((ok, no) => { new Off(1, 1, 44100).decodeAudioData(bytes, ok, no)?.catch?.(no); });
+    // Decoders add a little silence in front, each its own amount. The tick at MARK shows how much.
+    const d = got.getChannelData(0);
+    let i = 0;
+    while (i < got.sampleRate * 0.25 && Math.abs(d[i]) < 0.3) i++;
+    lead = i < got.sampleRate * 0.25 ? i / got.sampleRate - MARK : 0;
+    tape = got;
+  } catch { /* offline: the next tap tries again */ }
+  fetching = false;
 }
+fetchTape();
 
+const LAST = 0.8;
 const apple = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 let still = null;                              // older iPhones: a silent track that keeps the sound on
@@ -63,17 +70,15 @@ function build() {
   claim();
   ctx = new AC();
   if (ctx.state !== 'running') ctx.resume().catch(() => {});
-  asked = 0; heard = -1; fire = null;
+  asked = 0; heard = -1; fire = null; under = 0; nextCrack = 0; live.clear();
+  for (const k in lastAt) delete lastAt[k];             // a new clock starts at zero
   const limit = ctx.createDynamicsCompressor();
-  limit.threshold.value = -20; limit.ratio.value = 6; limit.attack.value = 0.003; limit.release.value = 0.14;
+  limit.threshold.value = -12; limit.knee.value = 8; limit.ratio.value = 5; limit.attack.value = 0.004; limit.release.value = 0.16;
   const last = ctx.createGain();
-  last.gain.value = 0.92;
+  last.gain.value = LAST;
   out = ctx.createGain();
-  out.gain.value = muted ? 0 : LOUD;
-  out.connect(limit).connect(warmth()).connect(last).connect(ctx.destination);
-  noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-  const d = noise.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  out.gain.value = muted ? 0 : 1;
+  out.connect(limit).connect(last).connect(ctx.destination);
 }
 
 /**
@@ -82,6 +87,7 @@ function build() {
  * runs, and starts afresh when asking nicely did not help.
  */
 export function wake() {
+  fetchTape();
   if (!ctx || ctx.state === 'closed') { build(); return; }
   const now = performance.now();
   if (ctx.state !== 'running') {
@@ -104,140 +110,138 @@ export function rest(hidden) {
   if (!ctx || ctx.state === 'closed') return;
   heard = -1;
   if (apple()) {
-    if (hidden) { ctx.close().catch(() => {}); ctx = null; fire = null; still?.pause(); }
+    if (hidden) { ctx.close().catch(() => {}); ctx = null; fire = null; live.clear(); still?.pause(); }
     return;
   }
   if (hidden) ctx.suspend().catch(() => {}); else ctx.resume().catch(() => {});
 }
 
-export function setMuted(m) { muted = m; if (out) out.gain.value = m ? 0 : LOUD; if (ctx) claim(); }
+export function setMuted(m) { muted = m; if (out) out.gain.value = m ? 0 : 1; if (ctx) claim(); }
 
 /** What the phone says about the sound, for a screenshot when it is silent. */
-export const soundState = () => [ctx ? ctx.state : 'not started', ctx ? `${ctx.currentTime.toFixed(1)}s` : '',
+export const soundState = () => [tape ? 'loaded' : 'not loaded', ctx ? ctx.state : 'not started', ctx ? `${ctx.currentTime.toFixed(1)}s` : '',
   navigator.audioSession ? navigator.audioSession.type : still ? 'silent track' : 'no session',
   navigator.standalone || matchMedia('(display-mode: standalone)').matches ? 'home screen' : 'browser'].filter(Boolean).join(', ');
 
+let pace = 1;                                  // the speed of time. Sounds of the world slow down with it
+const bend = () => 0.55 + 0.45 * pace;
+const live = new Set();
+const lastAt = {};
+const lastTake = {};
+
+/**
+ * Plays a take of a sound. gap: seconds before the same one may start again.
+ * most: how many of it at once; the oldest makes room. world: it slows with time.
+ */
+function play(name, { vol = 1, rate = 1, vary = 0.05, at = 0, gap = 0.03, most = 3, take = -1, world = false } = {}) {
+  if (!ctx || !tape || muted || (ctx.state !== 'running' && ctx.currentTime > 0)) return false;
+  const t = ctx.currentTime;
+  if (t - (lastAt[name] ?? -9) < gap) return false;
+  lastAt[name] = t;
+  const takes = TAKES[name];
+  let k = take;
+  if (k < 0) { k = Math.floor(Math.random() * takes.length); if (k === lastTake[name]) k = (k + 1) % takes.length; }
+  lastTake[name] = k;
+  const same = [...live].filter((v) => v.name === name);
+  if (same.length >= most) hush(same[0], t);
+  else if (live.size > 26) hush([...live][0], t);
+
+  const src = ctx.createBufferSource();
+  const g = ctx.createGain();
+  src.buffer = tape;
+  const v = { name, src, g, world, rate: rate * (1 + (Math.random() * 2 - 1) * vary) };
+  src.playbackRate.value = v.rate * (world ? bend() : 1);
+  g.gain.value = vol * (0.88 + Math.random() * 0.12);
+  src.connect(g).connect(out);
+  src.onended = () => { live.delete(v); g.disconnect(); };
+  src.start(t + at, takes[k][0] + lead, takes[k][1]);
+  live.add(v);
+  return true;
+}
+function hush(v, t) {
+  live.delete(v);
+  v.g.gain.setTargetAtTime(0, t, 0.02);
+  v.src.stop(t + 0.12);
+}
+
 let fire = null;                               // the roar under everything that burns
 let nextCrack = 0;
-/** n: how many cells burn. rate: the speed of time, so slow motion growls. */
+let under = 0;                                 // until when the fire gives way to a bang
+/** n: how many cells burn. rate: the speed of time. */
 export function burn(n, rate = 1) {
-  if (!ctx || ctx.state !== 'running') return;
+  if (!ctx || !tape || ctx.state !== 'running') return;
   const t = ctx.currentTime;
+  if (Math.abs(rate - pace) > 0.01) {
+    pace = rate;
+    for (const v of live) if (v.world) v.src.playbackRate.setTargetAtTime(v.rate * bend(), t, 0.05);
+  }
   if (!fire) {
     if (!n) return;
     const src = ctx.createBufferSource();
-    src.buffer = noise; src.loop = true;
-    const f = ctx.createBiquadFilter();
-    f.type = 'bandpass'; f.frequency.value = 620; f.Q.value = 0.5;
     const g = ctx.createGain();
+    src.buffer = tape; src.loop = true;
+    src.loopStart = FIRE[0] + lead; src.loopEnd = FIRE[0] + lead + FIRE[1];
     g.gain.value = 0;
-    src.connect(f).connect(g).connect(out);
-    src.start();
-    fire = { src, f, g };
+    src.connect(g).connect(out);
+    src.start(t, FIRE[0] + lead + Math.random() * FIRE[1]);
+    fire = { src, g };
   }
   const size = Math.min(1, Math.sqrt(n / 260));
-  fire.g.gain.setTargetAtTime(n ? 0.035 + 0.15 * size : 0, t, n ? 0.12 : 0.2);
-  fire.f.frequency.setTargetAtTime((760 - 260 * size) * (0.55 + 0.45 * rate), t, 0.1);
-  fire.src.playbackRate.setTargetAtTime(0.45 + 0.55 * rate, t, 0.1);
-  if (!n || muted || t < nextCrack) return;
-  nextCrack = t + (0.03 + Math.random() * 0.2) / (0.35 + size) / Math.max(0.25, rate);
-  hush(0.02 + Math.random() * 0.03, { vol: 0.1 + Math.random() * 0.22, from: 1400 + Math.random() * 2600, type: 'bandpass', q: 1.6 });
+  fire.g.gain.setTargetAtTime(n ? (0.16 + 0.44 * size) * (t < under ? 0.4 : 1) : 0, t, n ? 0.12 : 0.25);
+  fire.src.playbackRate.setTargetAtTime(bend() * (1.12 - 0.17 * size), t, 0.1);
+  if (!n || t < nextCrack) return;
+  nextCrack = t + (0.06 + Math.random() * 0.34) / (0.4 + size) / Math.max(0.25, rate);
+  play('crack', { vol: 0.15 + Math.random() ** 2 * 0.6, vary: 0.25, most: 4, world: true });
 }
 
-function tone(freq, dur, { type = 'sine', vol = 0.2, to = freq, at = 0, attack = 0.004 } = {}) {
-  if (!ctx || muted) return;
-  const t = ctx.currentTime + at;
-  const o = ctx.createOscillator();
-  const g = ctx.createGain();
-  o.type = type;
-  o.frequency.setValueAtTime(freq, t);
-  o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur);
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(vol, t + attack);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g).connect(out);
-  o.start(t); o.stop(t + dur + 0.02);
-}
-
-function hush(dur, { vol = 0.2, from = 1000, to = from, type = 'lowpass', at = 0, q = 0.7 } = {}) {
-  if (!ctx || muted) return;
-  const t = ctx.currentTime + at;
-  const n = ctx.createBufferSource();
-  n.buffer = noise; n.loop = true;
-  const f = ctx.createBiquadFilter();
-  f.type = type; f.Q.value = q;
-  f.frequency.setValueAtTime(from, t);
-  f.frequency.exponentialRampToValueAtTime(Math.max(40, to), t + dur);
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(vol, t);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  n.connect(f).connect(g).connect(out);
-  n.start(t, Math.random() * 0.5); n.stop(t + dur + 0.02);
-}
-
+const world = (name, o) => play(name, { world: true, ...o });
 const tapped = () => !navigator.userActivation || navigator.userActivation.hasBeenActive;
 const buzz = (p) => { if (!muted && navigator.vibrate && tapped()) { try { navigator.vibrate(p); } catch { /* not allowed yet */ } } };
+const DROPS = { powder: 'powder', salt: 'powder', oil: 'oil', water: 'water', gas: 'gas', ice: 'ice', stone: 'stone', wood: 'place', copper: 'metal', weight: 'metal' };
 
+let step = 0;                                  // which bang of the chain this is
+let catchGap = 0;
 export const sfx = {
   start() { step = 0; },
-  tap() { tone(620, 0.07, { type: 'triangle', vol: 0.1, to: 900 }); },
-  pick() { tone(480, 0.09, { type: 'triangle', vol: 0.13, to: 760 }); buzz(6); },
-  place() { tone(300, 0.1, { type: 'triangle', vol: 0.3, to: 170 }); hush(0.06, { vol: 0.3, from: 2600, type: 'bandpass' }); buzz(12); },
-  /** Letting go: powder rustles, liquid glugs, solid things knock. */
-  drop(kind) {
-    if (kind === 'gas') { hush(0.5, { vol: 0.12, from: 700, to: 3000, type: 'bandpass', q: 1.5 }); buzz(8); return; }
-    if (kind === 'powder' || kind === 'salt') hush(0.34, { vol: 0.2, from: 3400, to: 1500, type: 'bandpass', q: 0.8 });
-    else if (kind === 'oil' || kind === 'water') for (let k = 0; k < 4; k++) tone(330 - k * 24 + (kind === 'water' ? 130 : 0), 0.1, { vol: 0.13, to: 520 - k * 30, at: k * 0.075 });
-    else { sfx.place(); return; }
-    buzz([8, 30, 8]);
-  },
-  smash() { hush(0.35, { vol: 0.3, from: 6500, to: 2600, type: 'highpass' }); for (let k = 0; k < 9; k++) tone(1900 + Math.random() * 2600, 0.14, { vol: 0.06, at: Math.random() * 0.22 }); buzz([20, 20, 40]); },
-  thud() { tone(120, 0.28, { vol: 0.5, to: 38 }); hush(0.12, { vol: 0.4, from: 1100, to: 300, type: 'bandpass' }); buzz(45); },
-  press() { tone(420, 0.1, { type: 'square', vol: 0.06, to: 400 }); tone(630, 0.2, { type: 'triangle', vol: 0.16, at: 0.09 }); hush(0.7, { vol: 0.08, from: 300, to: 900, type: 'bandpass', q: 4 }); buzz(20); },
-  fizz() {
-    if (!ctx || ctx.currentTime - lastHiss < 0.07) return;
-    lastHiss = ctx.currentTime;
-    hush(0.16, { vol: 0.1, from: 4200 + Math.random() * 3000, to: 8000, type: 'highpass' });
-  },
-  valve(on) { for (let k = 0; k < 3; k++) tone(300 + k * 60, 0.06, { type: 'square', vol: 0.045, to: 260 + k * 60, at: k * 0.05 }); hush(on ? 0.9 : 0.2, { vol: 0.14, from: 500, to: on ? 1600 : 200, type: 'bandpass', q: 1.2, at: 0.1 }); buzz([10, 20, 10]); },
-  dry() { for (let k = 0; k < 3; k++) tone(620 - k * 90, 0.08, { vol: 0.09, to: 900 - k * 90, at: k * 0.14 }); },
-  puff() { hush(0.42, { vol: 0.36, from: 380, to: 1500, type: 'bandpass', q: 0.9 }); tone(150, 0.2, { vol: 0.16, to: 80 }); buzz(24); },
-  clack() { tone(240, 0.09, { type: 'square', vol: 0.09, to: 130 }); hush(0.06, { vol: 0.24, from: 2600 }); tone(160, 0.12, { type: 'triangle', vol: 0.2, to: 90, at: 0.06 }); buzz(18); },
-  fling() { hush(0.24, { vol: 0.22, from: 700, to: 3800, type: 'bandpass', q: 1.4 }); tone(260, 0.16, { type: 'triangle', vol: 0.14, to: 760 }); buzz(16); },
-  bounce() { tone(760 + Math.random() * 200, 0.07, { type: 'triangle', vol: 0.12, to: 420 }); buzz(5); },
-  land() { hush(0.28, { vol: 0.2, from: 3000, to: 900, type: 'bandpass' }); },
-  no() { tone(230, 0.15, { type: 'square', vol: 0.13, to: 150 }); },
-  match() { hush(0.35, { vol: 0.22, from: 3200, to: 900, type: 'bandpass' }); buzz(10); },
-  catches() {
-    if (!ctx || ctx.currentTime - lastCatch < 0.085) return;
-    lastCatch = ctx.currentTime;
-    hush(0.09, { vol: 0.2, from: 1500 + Math.random() * 1500, type: 'bandpass', q: 2 });
-  },
-  hiss() {
-    if (!ctx || ctx.currentTime - lastHiss < 0.12) return;
-    lastHiss = ctx.currentTime;
-    hush(0.34, { vol: 0.13, from: 4200, to: 6800, type: 'highpass' });
-  },
-  boom(n, slow) {
-    const size = Math.min(1, n / 190);
-    const f = note(Math.min(step++, 19));
-    tone(f, 0.24, { type: 'triangle', vol: 0.2, to: f * 1.01 });
-    tone(f * 2, 0.16, { vol: 0.07 });
-    tone(150 - 50 * size, 0.22 + 0.4 * size, { vol: 0.3 + 0.35 * size, to: 34 });
-    hush(0.18 + 0.5 * size, { vol: 0.16 + 0.3 * size, from: slow ? 900 : 1900, to: 90 });
-    hush(0.1 + 0.16 * size, { vol: 0.4 + 0.35 * size, from: slow ? 700 : 1500, to: 420, type: 'bandpass', q: 0.8 });   // the crack of it
+  tap() { play('tap', { vary: 0.03 }); },
+  pick() { play('pick'); buzz(6); },
+  drop(kind) { play(DROPS[kind] || 'place'); buzz(PLOP.has(kind) ? [8, 30, 8] : 12); },
+  no() { play('no', { vary: 0 }); },
+  match() { world('match'); buzz(10); },
+  /** Hundreds a second in a big fire: a few are enough, the roar does the rest. */
+  catches() { if (world('catch', { gap: catchGap, vary: 0.15, vol: 0.9 })) catchGap = 0.22 + Math.random() * 0.4; },
+  hiss() { world('hiss', { gap: 0.16, vary: 0.1 }); },
+  drip() { world('drip', { gap: 0.22, vary: 0.2 }); },
+  fizz() { world('fizz', { gap: 0.08, vary: 0.15 }); },
+  fling() { world('fling'); buzz(16); },
+  bounce() { world('bounce', { gap: 0.06, vary: 0.1 }); buzz(5); },
+  land() { world('land'); },
+  chip() { world('chip', { gap: 0.18, vary: 0.12 }); },
+  smash() { world('smash'); buzz([20, 20, 40]); },
+  thud() { world('thud', { gap: 0.1 }); buzz(45); },
+  press() { world('press'); buzz(20); },
+  valve(on) { world('valve', { take: on ? 0 : 1 }); buzz([10, 20, 10]); },
+  dry() { world('dry'); },
+  puff() { world('puff'); buzz(24); },
+  clack() { world('clack'); buzz(18); },
+  /** n: how much went off. */
+  boom(n) {
+    const size = Math.min(1, n / 130);
+    const kind = n < 22 ? 'boom1' : n < 85 ? 'boom2' : 'boom3';
+    world(kind, { gap: 0.05, vol: 0.8 + 0.2 * size, rate: 0.94 + Math.min(step++, 14) * 0.022 });
+    if (ctx) under = ctx.currentTime + 0.2 + 0.4 * size;
     buzz(14 + Math.round(40 * size));
   },
-  hold() { hush(1.1, { vol: 0.05, from: 120, to: 700, type: 'bandpass', q: 5 }); },   // slow motion begins
-  clank() { tone(210, 0.7, { type: 'square', vol: 0.07, to: 196 }); tone(317, 0.6, { type: 'triangle', vol: 0.12, to: 300 }); tone(533, 0.35, { vol: 0.08 }); },
+  hold() { play('hold', { vary: 0 }); },       // slow motion begins
+  clank() { play('clank', { vary: 0.02 }); },
   open() {
-    tone(95, 1.0, { vol: 0.7, to: 26 });
-    hush(1.2, { vol: 0.5, from: 2600, to: 70 });
-    hush(0.35, { vol: 0.8, from: 1700, to: 500, type: 'bandpass', q: 0.7 });
-    for (let k = 0; k < 16; k++) tone(1200 + Math.random() * 1800, 0.12, { vol: 0.045, at: 0.25 + k * 0.07 + Math.random() * 0.04 });
+    play('open', { vary: 0.02 });
+    play('coins', { at: 0.4, vary: 0.02 });
+    if (ctx) under = ctx.currentTime + 1.2;
     buzz([70, 40, 130]);
   },
-  won() { [0, 2, 3, 5].forEach((n, k) => { tone(note(n + 3), 0.4, { type: 'triangle', vol: 0.16, at: k * 0.09 }); tone(note(n + 3) / 2, 0.4, { vol: 0.09, at: k * 0.09 }); }); },
-  star(k) { tone(note(6 + k * 2), 0.3, { type: 'triangle', vol: 0.12 }); tone(note(6 + k * 2) * 2, 0.2, { vol: 0.06 }); buzz(14); },
-  lost() { tone(440, 0.22, { type: 'triangle', vol: 0.17, to: 392 }); tone(330, 0.45, { type: 'triangle', vol: 0.17, to: 247, at: 0.17 }); },
+  won() { play('won', { vary: 0 }); },
+  star(k) { play('star', { take: Math.min(k, 2), vary: 0 }); buzz(14); },
+  lost() { play('lost', { vary: 0 }); },
 };
+const PLOP = new Set(['powder', 'salt', 'oil', 'water', 'gas']);
