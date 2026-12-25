@@ -6,7 +6,7 @@ import { PIECES, POWDER } from './materials.js';
 import { loadAll, urlOf } from './assets.js';
 import * as view from './view.js';
 import { setupInput } from './input.js';
-import { sfx, wake, setMuted } from './audio.js';
+import { sfx, wake, rest as hushAll, burn, setMuted } from './audio.js';
 import { rewarded } from './ads.js';
 import { BUILD, BUILT, latestBuild, hardRefresh } from './update.js';
 
@@ -392,6 +392,13 @@ function askHint() {
   show('hint');
 }
 
+/** Both sound buttons say how it is, and what a tap does. */
+function showSound() {
+  $('mute').textContent = save.muted ? 'Sound is off. Turn it on' : 'Sound is on';
+  $('speaker').classList.toggle('off', save.muted);
+  $('speaker').setAttribute('aria-label', save.muted ? 'Sound is off. Turn it on' : 'Sound is on. Turn it off');
+}
+
 const acts = {
   nudge() { paused = false; show(null); tip(level.hint, 'idea'); },
   async piece() {
@@ -411,7 +418,7 @@ const acts = {
   reset() { input.drop(); game.pieces = []; paused = false; again(); },
   retry() { paused = false; again(); },
   hint: askHint,
-  mute() { save.muted = !save.muted; setMuted(save.muted); keep(); $('mute').textContent = `Sound: ${save.muted ? 'off' : 'on'}`; },
+  mute() { save.muted = !save.muted; setMuted(save.muted); keep(); showSound(); if (!save.muted) sfx.star(1); },
   replay: again,
   next() { if (level.id === LEVELS.length) levelList(); else load(level.id + 1); },
   skip() { save.open = Math.max(save.open, Math.min(LEVELS.length, level.id + 1)); keep(); acts.next(); },
@@ -440,7 +447,6 @@ $('menu').onclick = () => {
   sfx.tap();
   if (mode === 'won') return;
   paused = true;
-  $('mute').textContent = `Sound: ${save.muted ? 'off' : 'on'}`;
   $('pause').querySelector('[data-act=retry]').disabled = mode === 'setup';
   $('pause').querySelector('[data-act=reset]').disabled = $('reset').disabled;
   show('pause');
@@ -525,7 +531,7 @@ function frame(now) {
 }
 
 function advance(dt) {
-  if (mode === 'title') return;
+  if (mode === 'title') { burn(0); return; }
   time += dt;
 
   if (time > slow.until && slow.want < 1) {
@@ -573,6 +579,7 @@ function advance(dt) {
     tapMe: calmNow && !g && !input.aim && !level.sparks && (game.pieces.length > 0 || !level.tray.length),
     died: mode === 'lost' && !sim.hurt ? sim.lastHot : -1,
   });
+  burn(!paused && (mode === 'run' || mode === 'won') ? view.burning() : 0, slow.rate);
 }
 
 /** The board fills the width where it can; the rock runs on to the screen's edges. */
@@ -585,7 +592,11 @@ function fit() {
   view.resize((vw - W * s) / 2, top + (low - top - H * s) / 2, s, vw, vh);
 }
 window.addEventListener('resize', fit);
-document.addEventListener('visibilitychange', () => { last = performance.now(); });
+document.addEventListener('visibilitychange', () => { last = performance.now(); hushAll(document.hidden); });
+window.addEventListener('pageshow', () => hushAll(false));
+// Any touch at all brings the sound back, wherever it lands.
+for (const t of ['pointerup', 'touchend', 'click', 'keydown']) window.addEventListener(t, wake, { capture: true, passive: true });
+showSound();
 
 title();
 playScene();

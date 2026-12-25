@@ -27,6 +27,8 @@ let doors = [];
 let coins = [];
 
 export const setup = () => gl.setup(glass);
+/** How many cells burn right now. */
+export const burning = () => gl.burning.n;
 
 export function resize(x, y, s, vw, vh) {
   Object.assign(box, { x, y, s, vw, vh });

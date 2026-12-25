@@ -14,23 +14,92 @@ let lastHiss = 0;
 const SCALE = [0, 2, 4, 7, 9];
 const note = (n) => 196 * 2 ** ((SCALE[n % 5] + 12 * Math.floor(n / 5)) / 12);
 
-/** Must be called from a tap, or the browser keeps sound off. */
-export function wake() {
-  if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+const LOUD = 2.1;
+let asked = 0;                                 // when we last asked a silent phone to go on, 0 = never
+let heard = -1;                                // the sound clock at the last tap, and when that was
+let heardAt = 0;
+
+/** Rounds off what is too loud. Deep notes gain overtones by it, and those a phone can play. */
+function warmth() {
+  const w = ctx.createWaveShaper();
+  const c = new Float32Array(1025);
+  for (let i = 0; i < c.length; i++) c[i] = Math.tanh(((i / 512) - 1) * 1.7) / Math.tanh(1.7);
+  w.curve = c;
+  return w;
+}
+
+function build() {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return;
   ctx = new AC();
+  asked = 0; heard = -1; fire = null;
   const limit = ctx.createDynamicsCompressor();
-  limit.threshold.value = -14; limit.ratio.value = 12; limit.attack.value = 0.002; limit.release.value = 0.15;
+  limit.threshold.value = -20; limit.ratio.value = 6; limit.attack.value = 0.003; limit.release.value = 0.14;
+  const last = ctx.createGain();
+  last.gain.value = 0.92;
   out = ctx.createGain();
-  out.gain.value = muted ? 0 : 0.8;
-  out.connect(limit).connect(ctx.destination);
+  out.gain.value = muted ? 0 : LOUD;
+  out.connect(limit).connect(warmth()).connect(last).connect(ctx.destination);
   noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
   const d = noise.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 }
 
-export function setMuted(m) { muted = m; if (out) out.gain.value = m ? 0 : 0.8; }
+/**
+ * Called on every tap: a browser starts sound only then. Calls, a locked screen
+ * or another app can stop it at any time, so each tap also checks that it still
+ * runs, and starts afresh when asking nicely did not help.
+ */
+export function wake() {
+  if (!ctx || ctx.state === 'closed') { build(); return; }
+  const now = performance.now();
+  if (ctx.state !== 'running') {
+    if (asked && now - asked > 700) { ctx.close().catch(() => {}); build(); return; }
+    if (!asked) asked = now;
+    ctx.resume().catch(() => {});
+    return;
+  }
+  asked = 0;
+  // Says it runs, but its clock stands still: a dead one.
+  if (heard >= 0 && now - heardAt > 700 && ctx.currentTime === heard) { ctx.close().catch(() => {}); build(); return; }
+  if (now - heardAt > 700) { heard = ctx.currentTime; heardAt = now; }
+}
+
+/** Quiet while the game is out of sight. */
+export function rest(hidden) {
+  if (!ctx || ctx.state === 'closed') return;
+  heard = -1;
+  if (hidden) ctx.suspend().catch(() => {}); else ctx.resume().catch(() => {});
+}
+
+export function setMuted(m) { muted = m; if (out) out.gain.value = m ? 0 : LOUD; }
+
+let fire = null;                               // the roar under everything that burns
+let nextCrack = 0;
+/** n: how many cells burn. rate: the speed of time, so slow motion growls. */
+export function burn(n, rate = 1) {
+  if (!ctx || ctx.state !== 'running') return;
+  const t = ctx.currentTime;
+  if (!fire) {
+    if (!n) return;
+    const src = ctx.createBufferSource();
+    src.buffer = noise; src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass'; f.frequency.value = 620; f.Q.value = 0.5;
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    src.connect(f).connect(g).connect(out);
+    src.start();
+    fire = { src, f, g };
+  }
+  const size = Math.min(1, Math.sqrt(n / 260));
+  fire.g.gain.setTargetAtTime(n ? 0.035 + 0.15 * size : 0, t, n ? 0.12 : 0.2);
+  fire.f.frequency.setTargetAtTime((760 - 260 * size) * (0.55 + 0.45 * rate), t, 0.1);
+  fire.src.playbackRate.setTargetAtTime(0.45 + 0.55 * rate, t, 0.1);
+  if (!n || muted || t < nextCrack) return;
+  nextCrack = t + (0.03 + Math.random() * 0.2) / (0.35 + size) / Math.max(0.25, rate);
+  hush(0.02 + Math.random() * 0.03, { vol: 0.1 + Math.random() * 0.22, from: 1400 + Math.random() * 2600, type: 'bandpass', q: 1.6 });
+}
 
 function tone(freq, dur, { type = 'sine', vol = 0.2, to = freq, at = 0, attack = 0.004 } = {}) {
   if (!ctx || muted) return;
@@ -68,9 +137,9 @@ const buzz = (p) => { if (!muted && navigator.vibrate && tapped()) { try { navig
 
 export const sfx = {
   start() { step = 0; },
-  tap() { tone(520, 0.06, { type: 'triangle', vol: 0.12, to: 700 }); },
-  pick() { tone(330, 0.08, { type: 'triangle', vol: 0.16, to: 520 }); buzz(6); },
-  place() { tone(260, 0.09, { type: 'triangle', vol: 0.26, to: 150 }); hush(0.05, { vol: 0.12, from: 2400 }); buzz(12); },
+  tap() { tone(620, 0.07, { type: 'triangle', vol: 0.1, to: 900 }); },
+  pick() { tone(480, 0.09, { type: 'triangle', vol: 0.13, to: 760 }); buzz(6); },
+  place() { tone(300, 0.1, { type: 'triangle', vol: 0.3, to: 170 }); hush(0.06, { vol: 0.3, from: 2600, type: 'bandpass' }); buzz(12); },
   /** Letting go: powder rustles, liquid glugs, solid things knock. */
   drop(kind) {
     if (kind === 'gas') { hush(0.5, { vol: 0.12, from: 700, to: 3000, type: 'bandpass', q: 1.5 }); buzz(8); return; }
@@ -80,7 +149,7 @@ export const sfx = {
     buzz([8, 30, 8]);
   },
   smash() { hush(0.35, { vol: 0.3, from: 6500, to: 2600, type: 'highpass' }); for (let k = 0; k < 9; k++) tone(1900 + Math.random() * 2600, 0.14, { vol: 0.06, at: Math.random() * 0.22 }); buzz([20, 20, 40]); },
-  thud() { tone(120, 0.28, { vol: 0.5, to: 38 }); hush(0.14, { vol: 0.2, from: 700, to: 120 }); buzz(45); },
+  thud() { tone(120, 0.28, { vol: 0.5, to: 38 }); hush(0.12, { vol: 0.4, from: 1100, to: 300, type: 'bandpass' }); buzz(45); },
   press() { tone(420, 0.1, { type: 'square', vol: 0.06, to: 400 }); tone(630, 0.2, { type: 'triangle', vol: 0.16, at: 0.09 }); hush(0.7, { vol: 0.08, from: 300, to: 900, type: 'bandpass', q: 4 }); buzz(20); },
   fizz() {
     if (!ctx || ctx.currentTime - lastHiss < 0.07) return;
@@ -94,17 +163,17 @@ export const sfx = {
   fling() { hush(0.24, { vol: 0.22, from: 700, to: 3800, type: 'bandpass', q: 1.4 }); tone(260, 0.16, { type: 'triangle', vol: 0.14, to: 760 }); buzz(16); },
   bounce() { tone(760 + Math.random() * 200, 0.07, { type: 'triangle', vol: 0.12, to: 420 }); buzz(5); },
   land() { hush(0.28, { vol: 0.2, from: 3000, to: 900, type: 'bandpass' }); },
-  no() { tone(170, 0.14, { type: 'square', vol: 0.06, to: 110 }); },
+  no() { tone(230, 0.15, { type: 'square', vol: 0.13, to: 150 }); },
   match() { hush(0.35, { vol: 0.22, from: 3200, to: 900, type: 'bandpass' }); buzz(10); },
   catches() {
     if (!ctx || ctx.currentTime - lastCatch < 0.085) return;
     lastCatch = ctx.currentTime;
-    hush(0.07, { vol: 0.05, from: 1500 + Math.random() * 1500, type: 'bandpass', q: 3 });
+    hush(0.09, { vol: 0.2, from: 1500 + Math.random() * 1500, type: 'bandpass', q: 2 });
   },
   hiss() {
     if (!ctx || ctx.currentTime - lastHiss < 0.12) return;
     lastHiss = ctx.currentTime;
-    hush(0.3, { vol: 0.07, from: 5200, to: 7600, type: 'highpass' });
+    hush(0.34, { vol: 0.13, from: 4200, to: 6800, type: 'highpass' });
   },
   boom(n, slow) {
     const size = Math.min(1, n / 190);
@@ -113,6 +182,7 @@ export const sfx = {
     tone(f * 2, 0.16, { vol: 0.07 });
     tone(150 - 50 * size, 0.22 + 0.4 * size, { vol: 0.3 + 0.35 * size, to: 34 });
     hush(0.18 + 0.5 * size, { vol: 0.16 + 0.3 * size, from: slow ? 900 : 1900, to: 90 });
+    hush(0.1 + 0.16 * size, { vol: 0.4 + 0.35 * size, from: slow ? 700 : 1500, to: 420, type: 'bandpass', q: 0.8 });   // the crack of it
     buzz(14 + Math.round(40 * size));
   },
   hold() { hush(1.1, { vol: 0.05, from: 120, to: 700, type: 'bandpass', q: 5 }); },   // slow motion begins
@@ -120,10 +190,11 @@ export const sfx = {
   open() {
     tone(95, 1.0, { vol: 0.7, to: 26 });
     hush(1.2, { vol: 0.5, from: 2600, to: 70 });
+    hush(0.35, { vol: 0.8, from: 1700, to: 500, type: 'bandpass', q: 0.7 });
     for (let k = 0; k < 16; k++) tone(1200 + Math.random() * 1800, 0.12, { vol: 0.045, at: 0.25 + k * 0.07 + Math.random() * 0.04 });
     buzz([70, 40, 130]);
   },
   won() { [0, 2, 3, 5].forEach((n, k) => { tone(note(n + 3), 0.4, { type: 'triangle', vol: 0.16, at: k * 0.09 }); tone(note(n + 3) / 2, 0.4, { vol: 0.09, at: k * 0.09 }); }); },
-  star(k) { tone(note(6 + k * 2), 0.3, { type: 'triangle', vol: 0.18 }); tone(note(6 + k * 2) * 2, 0.2, { vol: 0.06 }); buzz(14); },
-  lost() { tone(294, 0.2, { type: 'triangle', vol: 0.13, to: 262 }); tone(220, 0.4, { type: 'triangle', vol: 0.13, to: 165, at: 0.16 }); },
+  star(k) { tone(note(6 + k * 2), 0.3, { type: 'triangle', vol: 0.12 }); tone(note(6 + k * 2) * 2, 0.2, { vol: 0.06 }); buzz(14); },
+  lost() { tone(440, 0.22, { type: 'triangle', vol: 0.17, to: 392 }); tone(330, 0.45, { type: 'triangle', vol: 0.17, to: 247, at: 0.17 }); },
 };

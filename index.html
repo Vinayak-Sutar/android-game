@@ -123,6 +123,9 @@
 
   /* Title: Flick and a vault act out the whole game in four seconds. */
   #title{justify-content:space-between;padding:calc(5vh + var(--safe-t)) 20px calc(16px + var(--safe-b));background:radial-gradient(90% 46% at 50% 58%,rgba(255,176,80,.20),transparent),linear-gradient(180deg,transparent 55%,rgba(14,8,34,.8) 82%)}
+  #speaker{position:absolute;right:12px;top:calc(12px + var(--safe-t));z-index:3}
+  #speaker .no,#speaker.off .on{display:none}
+  #speaker.off .no{display:block;stroke:#ff8d8d}
   #logo{width:min(88vw,430px,46vh);animation:float 4s ease-in-out infinite alternate}
   @keyframes float{from{transform:rotate(-1.2deg)}to{transform:translateY(8px) rotate(1.2deg)}}
   #scene{position:relative;width:min(80vw,340px,38vh);aspect-ratio:1/1;margin:0 auto}
@@ -261,7 +264,7 @@
       <button class="plain" data-act="levels">Levels</button>
       <button class="plain" data-act="title">Home</button>
     </div>
-    <button class="plain" data-act="mute" id="mute">Sound: on</button>
+    <button class="plain" data-act="mute" id="mute">Sound is on</button>
     <div class="build"><span></span><button data-act="update">Force refresh</button></div>
   </div>
 </div>
@@ -293,6 +296,7 @@
 </div>
 
 <div class="sheet on" id="title">
+  <button class="icon" id="speaker" data-act="mute"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="on" d="M15.5 9a4.2 4.2 0 010 6M18 6.5a8 8 0 010 11"/><path class="no" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
   <h1><img id="logo" src="./assets/logo.webp" alt="Boom Vault"></h1>
   <div id="scene" data-s="idle" aria-hidden="true">
     <img class="v c0" src="./assets/vault.webp" alt="">
