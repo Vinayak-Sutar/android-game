@@ -2,6 +2,7 @@
 files in assets/ that the game loads. Run by hand after changing the art:
     python tools/make-art.py         everything (slow)
     python tools/make-art.py new     only the lab, its pieces and its textures
+    python tools/make-art.py three   only the third batch, or a part of it: things, walls, effects
 Cuts sprites off their flat green or magenta background, crops, shrinks, saves as WebP.
 """
 import glob, os, sys
@@ -134,77 +135,172 @@ def lab():
     print('stripe pair', side)
     save(sheet, 'mats2', q=84)
 
-def gadgets():
-    """Things to tap: wheel, pipe mouth, bellows, tray and its hinge. Drawn here until painted ones exist."""
-    from PIL import ImageDraw, ImageFilter
-    S = 4                                                     # drawn four times too big, then shrunk
-    INK = (46, 22, 40, 255)
-    def sheet(w, h): im = Image.new('RGBA', (w * S, h * S)); return im, ImageDraw.Draw(im)
-    def box(*v): return [q * S for q in v]
-    def shade(im, top=70, low=80):
-        """Light from above, dark below, inside whatever is painted."""
-        a = np.asarray(im).astype(np.float32); h = a.shape[0]
-        k = np.linspace(1, -1, h)[:, None, None]
-        a[..., :3] = np.clip(a[..., :3] + np.where(k > 0, k * top, k * low), 0, 255) * (a[..., :3].sum(-1, keepdims=True) > 150) + a[..., :3] * (a[..., :3].sum(-1, keepdims=True) <= 150)
-        return Image.fromarray(a.astype(np.uint8))
-    def done(im, n): save(np.asarray(im.resize((im.width // S, im.height // S), Image.LANCZOS)), n)
-    import math
-    # wheel
-    im, d = sheet(180, 180); c = 90
-    d.ellipse(box(4, 4, 176, 176), fill=INK); d.ellipse(box(12, 12, 168, 168), fill=(232, 58, 60, 255)); d.ellipse(box(22, 18, 150, 146), outline=(255, 150, 130, 255), width=5 * S)
-    d.ellipse(box(40, 40, 140, 140), fill=INK)
-    hole = Image.new('L', im.size, 255); hd = ImageDraw.Draw(hole); hd.ellipse(box(48, 48, 132, 132), fill=0)
-    im.putalpha(Image.fromarray(np.minimum(np.asarray(hole), np.asarray(im.getchannel('A'))))); d = ImageDraw.Draw(im)
-    for w, col in ((30, INK), (16, (232, 58, 60, 255))):
-        for t in (0, 60, 120):
-            x, y = math.cos(math.radians(t)) * 56, math.sin(math.radians(t)) * 56
-            d.line(box(c - x, c - y, c + x, c + y), fill=col, width=w * S)
-    d.ellipse(box(62, 62, 118, 118), fill=INK); d.ellipse(box(69, 69, 111, 111), fill=(255, 200, 66, 255)); d.ellipse(box(76, 73, 96, 91), fill=(255, 240, 176, 255))
-    done(shade(im, 30, 60), 'g-wheel')
-    # pipe mouth, opening down
-    im, d = sheet(200, 150)
-    d.rounded_rectangle(box(44, 2, 156, 112), 14 * S, fill=INK); d.rounded_rectangle(box(52, 10, 148, 108), 8 * S, fill=(214, 122, 66, 255)); d.rectangle(box(62, 10, 78, 108), fill=(255, 196, 138, 255)); d.rectangle(box(126, 10, 140, 108), fill=(150, 72, 40, 255))
-    d.rounded_rectangle(box(20, 96, 180, 148), 16 * S, fill=INK); d.rounded_rectangle(box(28, 104, 172, 140), 10 * S, fill=(255, 200, 66, 255)); d.rounded_rectangle(box(40, 108, 160, 118), 5 * S, fill=(255, 240, 176, 255))
-    done(im, 'g-pipe')
-    # bellows, blowing right
-    im, d = sheet(320, 220)
-    d.polygon(box(210, 88, 312, 100, 312, 124, 210, 134), fill=INK); d.polygon(box(214, 97, 304, 107, 304, 117, 214, 125), fill=(255, 200, 66, 255))
-    d.polygon(box(40, 26, 222, 84, 222, 138, 40, 194), fill=INK)
-    for k in range(5):
-        y = 40 + k * 30
-        d.polygon(box(52, y, 214, 92 + k * 8, 214, 98 + k * 8, 52, y + 24), fill=((176, 70, 58, 255), (140, 48, 46, 255))[k % 2])
-    for (x0, y0, x1, y1) in ((6, 30, 226, 96), (6, 190, 226, 126)):
-        d.line(box(x0 + 12, y0, x1, y1), fill=INK, width=34 * S); d.ellipse(box(x0, y0 - 20, x0 + 40, y0 + 20), fill=INK); d.ellipse(box(x1 - 17, y1 - 17, x1 + 17, y1 + 17), fill=INK)
-        d.line(box(x0 + 16, y0, x1, y1), fill=(222, 150, 78, 255), width=20 * S); d.ellipse(box(x0 + 8, y0 - 11, x0 + 30, y0 + 11), fill=(255, 200, 66, 255))
-        d.line(box(x0 + 40, y0 + (6 if y0 < 100 else -14), x1 - 6, y1 - 4), fill=(255, 200, 130, 255), width=4 * S)
-    d.ellipse(box(206, 88, 250, 134), fill=INK); d.ellipse(box(213, 95, 243, 127), fill=(255, 200, 66, 255)); d.ellipse(box(218, 98, 230, 108), fill=(255, 240, 176, 255))
-    done(im, 'g-bellows')
-    # tray and hinge
-    im, d = sheet(400, 56)
-    d.rounded_rectangle(box(0, 0, 400, 56), 22 * S, fill=INK); d.rounded_rectangle(box(8, 8, 392, 48), 15 * S, fill=(128, 142, 176, 255)); d.rounded_rectangle(box(16, 11, 384, 22), 6 * S, fill=(206, 218, 240, 255)); d.rounded_rectangle(box(16, 38, 384, 46), 4 * S, fill=(84, 94, 128, 255))
-    for x in (34, 110, 290, 366): d.ellipse(box(x - 8, 20, x + 8, 36), fill=(255, 200, 66, 255), outline=INK, width=3 * S)
-    done(im, 'g-tray')
-    im, d = sheet(96, 96)
-    d.ellipse(box(2, 2, 94, 94), fill=INK); d.ellipse(box(11, 11, 85, 85), fill=(255, 200, 66, 255)); d.ellipse(box(22, 16, 62, 46), fill=(255, 238, 170, 255)); d.arc(box(28, 28, 68, 68), 200, 520, fill=(150, 84, 20, 255), width=8 * S); d.polygon(box(60, 22, 80, 40, 56, 46), fill=(150, 84, 20, 255))
-    done(im, 'g-hinge')
+# --- the third batch: gadgets, poses, effects, walls, edges, rooms, props, interface ---
 
-def amber():
-    """The oil flask was painted purple. Oil is honey now, so its purples turn."""
-    import colorsys
-    p = os.path.join(OUT, 'p-oil.webp'); src = art('77b412fa'); a = cells('77b412fa', 3, 2)[1]
-    s = 200 / max(a.shape[:2]); im = Image.fromarray(a).resize((round(a.shape[1] * s), round(a.shape[0] * s)), Image.LANCZOS)
-    rgb = np.asarray(im).astype(np.float32); hsv = np.asarray(im.convert('RGB').convert('HSV')).astype(np.float32)
-    h, sat, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
-    hit = (h > 165) & (h < 232) & (sat > 60)
-    h2 = np.where(hit, 23 + (h - 200) * .12, h); s2 = np.where(hit, np.clip(sat * 1.18, 0, 250), sat); v2 = np.where(hit, np.clip(v * 1.06, 0, 255), v)
-    out = np.asarray(Image.fromarray(np.stack([h2, s2, v2], -1).astype(np.uint8), 'HSV').convert('RGB'))
-    save(np.dstack([out, rgb[..., 3].astype(np.uint8)]), 'p-oil')
+MARK = 176                                          # Gemini signs the last this many pixels of the corner
+def unsigned(img):
+    """Blacks out the signed corner of a sheet on black."""
+    a = np.asarray(img).copy(); a[-MARK:, -MARK:] = 0
+    return a
+
+def glow(a, solid=1.0):
+    """Light painted on black, as colour and alpha. solid above 1 hides more of what is behind."""
+    a = np.clip(a.astype(np.float32) - 5, 0, 250) * 1.02
+    alpha = np.clip(a.max(-1) / 255 * solid, 0, 1)
+    return np.dstack([np.clip(a / np.maximum(alpha, .004)[..., None], 0, 255), alpha * 255]).astype(np.uint8)
+
+def body(a, lo=16, hi=70):
+    """A pale thing painted on black: kept as it is, only the black goes."""
+    f = a.astype(np.float32); lum = f.max(-1); alpha = np.clip((lum - lo) / (hi - lo), 0, 1)
+    return np.dstack([np.clip(f / np.maximum(alpha, .15)[..., None], 0, 255), alpha * 255]).astype(np.uint8)
+
+def tight(rgba, pad=4, floor=10):
+    ys, xs = np.nonzero(rgba[..., 3] > floor)
+    return rgba[max(0, ys.min() - pad):ys.max() + pad + 1, max(0, xs.min() - pad):xs.max() + pad + 1]
+
+def shrink(a, w=None, h=None):
+    img = Image.fromarray(a)
+    f = (w / img.width) if w else (h / img.height)
+    return img.resize((max(1, round(img.width * f)), max(1, round(img.height * f))), Image.LANCZOS)
+
+def split(a, cols, rows):
+    h, w = a.shape[:2]
+    return [a[r * h // rows:(r + 1) * h // rows, c * w // cols:(c + 1) * w // cols] for r in range(rows) for c in range(cols)]
+
+def repeat(tile, size, m=4, soft=90):
+    """The tiles nearly meet already: the last step of tone is spread out over the edge."""
+    a = np.asarray(tile).astype(np.float32)[m:-m, m:-m]
+    for _ in range(2):
+        d = a[:, -1] - a[:, 0]
+        k = np.ones(25) / 25
+        d = np.stack([np.convolve(np.r_[d[-12:, c], d[:, c], d[:12, c]], k, 'valid') for c in range(3)], -1)
+        ramp = np.zeros(a.shape[1]); ramp[:soft] = np.linspace(.5, 0, soft); ramp[-soft:] = -np.linspace(0, .5, soft)
+        a = (a + d[:, None] * ramp[None, :, None]).transpose(1, 0, 2)
+    return Image.fromarray(a.clip(0, 255).astype(np.uint8)).resize((size, size), Image.LANCZOS)
+
+def loop(strip):
+    """Finds how long an edge strip must be to follow on from itself, and joins it there."""
+    a = strip.astype(np.float32); lap = 60; best = None
+    for n in range(1100, a.shape[1] - lap, 2):
+        c = np.abs(a[:, :lap] - a[:, n:n + lap]).mean()
+        if best is None or c < best[0]: best = (c, n)
+    c, n = best
+    out = a[:, :n].copy(); k = np.linspace(0, 1, lap)[None, :, None]
+    out[:, :lap] = a[:, n:n + lap] * (1 - k) + a[:, :lap] * k
+    print('   strip repeats after', n, 'difference', round(float(c), 1))
+    return out.astype(np.uint8)
+
+def solid(img):
+    """For purple things on the magenta screen, which the key would eat: everything
+    between the first and the last pixel of a row that is not screen."""
+    a = np.asarray(img).copy(); f = a.astype(int)
+    m = ~((f[..., 0] > 165) & (f[..., 2] > 165) & (f[..., 1] < 105))
+    k = np.zeros(m.shape, bool)
+    for y in np.nonzero(m.sum(1) > 12)[0]:
+        x = np.nonzero(m[y])[0]; k[y, x[0] + 3:x[-1] - 2] = True
+    e = k.copy()
+    for d in (1, 2, 3): e[d:] &= k[:-d]; e[:-d] &= k[d:]
+    a[~e] = 0
+    return tight(np.dstack([a, e * np.uint8(255)]), 0)
+
+def patch(img, box, dx, dy):
+    """Covers a spot with stone from close by, soft at the edges."""
+    a = np.asarray(img).astype(np.float32).copy(); x0, y0, x1, y1 = box
+    yy, xx = np.mgrid[0:y1 - y0, 0:x1 - x0]
+    r = np.hypot((xx - (x1 - x0) / 2) / ((x1 - x0) / 2), (yy - (y1 - y0) / 2) / ((y1 - y0) / 2))
+    k = np.clip((1 - r) * 4, 0, 1)[..., None]
+    a[y0:y1, x0:x1] = a[y0:y1, x0:x1] * (1 - k) + a[y0 + dy:y1 + dy, x0 + dx:x1 + dx] * k
+    return Image.fromarray(a.astype(np.uint8))
+
+def quarters(part):
+    m = art(part); h = m.width // 2
+    return [m.crop((x * h, y * h, x * h + h, y * h + h)) for y in range(2) for x in range(2)]
+
+def batch3(only=()):
+    for n, f in (('things', things), ('walls', walls), ('effects', effects)):
+        if not only or n in only: f()
+
+def things():
+    # Things to tap. The tray is the painted half plank and its mirror image, with the hinge in the middle.
+    g = cells('2211a62e', 4, 2, unpink)
+    save(shrink(g[0], w=190), 'g-wheel'); save(shrink(g[1], w=210), 'g-pipe')
+    f = 330 / g[2].shape[1]
+    save(shrink(g[2], w=330), 'g-bellows'); save(shrink(g[3], w=round(g[3].shape[1] * f)), 'g-bellows2')
+    p = g[4]; hub = p.shape[0]; bar = p[:, round(hub * 1.06):]
+    rows = np.nonzero(bar[:, bar.shape[1] // 2, 3] > 128)[0]; bar = bar[rows.min():rows.max() + 1]
+    save(shrink(np.concatenate([bar[:, ::-1], bar], 1), w=460), 'g-tray')
+    p = p[:, :hub].copy(); yy, xx = np.mgrid[0:hub, 0:hub]
+    p[np.hypot(xx - hub / 2 + .5, yy - hub / 2 + .5) > hub / 2 - 1] = 0
+    save(shrink(p, w=96), 'g-hinge')
+    # Flick in action, at the size he already has.
+    for a, n in zip(split(unpink(art('74ae76bd')), 3, 2), ['flick-aim', 'flick-throw', 'flick-blow', 'flick-point', 'flick-worry', 'flick-idea']):
+        a = a.copy()
+        if n == 'flick-idea': a[-MARK:, -MARK:] = 0
+        a = tight(a, 2, 24); save(shrink(a, h=round(a.shape[0] * FLICK)), n)
+    # New pieces, and the oil flask as it was meant to look.
+    a = cells('6447857b', 3, 2, unpink)[0]; save(shrink(a, h=200), 'p-oil')
+    # Rooms, without the strip of floor at the very bottom.
+    for part, n in (('bb9c6c52', 'bg-boiler'), ('62afcac8', 'bg-clock')):
+        a = np.asarray(art(part).crop((0, 0, 1512, 2520))).astype(np.float32)
+        if n == 'bg-clock': a *= 1 - .62 * (a.mean(-1, keepdims=True) / 255) ** .8      # a bright dial would hide the sparks
+        save(a.astype(np.uint8), n, size=(810, 1350), q=80)
+    # Interface.
+    for a, n, w in zip(cells('3a0534d6', 4, 2, unpink), ['ribbon', 'red', None, None, 'glove', 'glass', 'lock'], [520, 220, 0, 0, 150, 120, 110]):
+        if n: save(shrink(a, w=w), 'ui-' + n)
+    for k, n in ((2, 'round'), (3, 'square')): 
+        a = solid(art('3a0534d6').crop((k * 624, 100, k * 624 + 624, 780))); f = a[..., :3].astype(np.float32); g = f.mean(-1, keepdims=True)
+        gold = np.clip((f[..., :1] - f[..., 2:]) / 60, 0, 1)                    # the rim stays as it is, the purple calms down
+        a[..., :3] = (f * gold + (g + (f - g) * .74) * [.80, .92, .90] * (1 - gold)).clip(0, 255); save(shrink(a, w=220), 'ui-' + n)
+
+def walls():
+    a, b = quarters('e52b89d0'), quarters('914a35b5')
+    for img, n in zip(a[:3] + b[:3], ['bank', 'ice', 'lab', 'boiler', 'clock', 'scorch']): save(repeat(img, 640), 'wall-' + n, q=84)
+    save(repeat(patch(a[3], (850, 850, 998, 998), -150, 0), 640), 'wall-gold', q=84)
+    # Three patterns that only ever serve as light and dark, one to a channel: water light, oil folds, fog.
+    f = quarters('4f16cb6d')
+    save(Image.merge('RGB', [repeat(q, 512).convert('L') for q in f[:3]]), 'flow', q=90)
+    e = np.asarray(art('fbc0e74f')); cut = 2688 - 200
+    for n, y0, y1 in (('bank', 134, 294), ('ice', 394, 616), ('lab', 666, 910), ('gold', 958, 1128), ('boiler', 1228, 1425)):
+        strip = unpink(np.concatenate([np.full((44, cut, 3), e[20, 20], np.uint8), e[y0:y1, :cut]]))[44:]
+        save(shrink(loop(strip), h=round((y1 - y0) / 2)), 'edge-' + n, q=86)
+
+def effects():
+    # Everything that flashes, drifts, splashes or hangs, packed on one sheet.
+    fx = {}
+    for k, a in enumerate(split(unsigned(art('2e34a101')), 3, 3)): fx[f'boom{k}'] = shrink(glow(a, 1.0 if k < 1 else 2.0), w=230)
+    for k, a in enumerate(split(unsigned(art('9ff9b78f')), 4, 4)[:15]):
+        mid = 512 // 2; fx[f'flame{k}'] = shrink(glow(a[512 - 65 - 410:512 - 50, mid - 135:mid + 135], 1.5), h=150)
+    for k, a in enumerate(split(unsigned(art('74a0f027')), 3, 3)): fx[f'puff{k}'] = shrink(tight(body(a)), w=170)
+    a = unsigned(art('1b1b3a6b'))
+    for n, x0, x1, y0, y1, w in (('crown', 80, 655, 180, 720, 200), ('dash', 720, 1300, 180, 720, 200), ('drops', 1930, 2390, 200, 730, 170),
+                                 ('ripple', 40, 705, 1080, 1420, 200), ('splat', 740, 1250, 960, 1520, 200)):
+        fx[n] = shrink(tight(body(a[y0:y1, x0:x1])), w=w)
+    for a, n, w in zip(split(unsigned(art('94dbca27')), 3, 3), ['halo', 'star4', 'ring', 'firering', 'comet', 'sparks', 'bolt', 'rays', 'speck'], [200, 240, 230, 230, 230, 230, 220, 300, 70]):
+        q = glow(a); fx[n] = shrink(q if n in ('halo', 'rays', 'ring', 'firering', 'sparks') else tight(q, 4, 14), w=w)
+    for a, n, w in zip(cells('f25fb412', 4, 3, unpink), ['chain', 'lantern', 'gauge', 'crates', 'keg', 'banner', 'gear', 'cog', 'web', 'shelf'], [46, 0, 0, 0, 0, 120, 200, 130, 150, 190]):
+        if w: fx['d-' + n] = shrink(a, w=w)
+    pack(fx)
+
+def pack(fx):
+    """Rows on a 2048 sheet, tallest first, and a little module that says where everything is."""
+    W = 2048; x = y = 6; row = 0; sheet = Image.new('RGBA', (W, W)); where = {}
+    for n, im in sorted(fx.items(), key=lambda q: -q[1].height):
+        if x + im.width + 6 > W: x = 6; y += row + 10; row = 0
+        sheet.paste(im, (x, y)); where[n] = [x, y, im.width, im.height]; x += im.width + 10; row = max(row, im.height)
+    assert y + row < W, 'the effects do not fit'
+    print('effects sheet filled to', y + row)
+    save(sheet.crop((0, 0, W, y + row + 8)), 'fx', q=88)
+    with open(os.path.join(ROOT, 'src', 'fx-map.js'), 'w', newline='\n') as f:
+        f.write('// Where each effect is on assets/fx.webp: x, y, width, height.\n// Written by tools/make-art.py. Do not edit by hand.\nexport const FX = {\n')
+        for n, v in sorted(where.items()): f.write(f"  '{n}': {v},\n")
+        f.write('};\n')
+
+FLICK = 169 / 311                 # his head is this much smaller in the game than on the sheet
 
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
-    if 'gadgets' in sys.argv: gadgets(); amber(); sys.exit()
+    if 'three' in sys.argv: batch3(sys.argv[2:]); sys.exit()
     lab()
-    gadgets()
     if 'new' in sys.argv: sys.exit()
     # Flick: one scale for all four, so he does not change size between moods.
     flick = cells('567e9389', 2, 2)
@@ -216,7 +312,6 @@ if __name__ == '__main__':
     save(biggest(key(art('5232d515'))), 'logo', height=560)
     for a, n in zip(cells('77b412fa', 3, 2), ['p-powder', 'p-oil', 'p-water', 'p-ice', 'p-wood', 'p-stone']):
         s = 200 / max(a.shape[:2]); save(a, n, size=(round(a.shape[1]*s), round(a.shape[0]*s)))
-    amber()
     for a, n in zip(cells('fafda63e', 3, 2), ['star', 'bar', 'gem', 'coin1', 'coin2', 'coin3']):
         save(a, n, height=160 if n == 'star' else 96)
     for part, n in (('a9684b13', 'bg-bank'), ('f7af8bb3', 'bg-ice'), ('ee6f3299', 'bg-gold')):
@@ -230,3 +325,4 @@ if __name__ == '__main__':
         cut = half - 2 * pad if k < 3 else half - 260
         sheet.paste(mats.crop((x + pad, y + pad, x + pad + cut, y + pad + cut)).resize((512, 512), Image.LANCZOS), ((k % 2) * 512, (k // 2) * 512))
     save(sheet, 'mats', q=82)
+    batch3()

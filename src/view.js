@@ -7,6 +7,8 @@
 import { W, H, buildLevel } from './sim.js';
 import { STONE, EMPTY, GAS, PIECES, pieceSize } from './materials.js';
 import * as gl from './gl.js';
+import * as fx from './fx.js';
+import { pics } from './assets.js';
 
 const glass = document.getElementById('world');
 const canvas = document.getElementById('board');
@@ -54,12 +56,12 @@ const R = (a, b) => a + Math.random() * (b - a);
 // --- worlds ----------------------------------------------------------------------
 
 export const WORLDS = [
-  { id: 'bank', name: 'The Old Bank', from: 1, to: 6, tint: [1.0, 0.98, 1.12] },
-  { id: 'ice', name: 'Frozen Tunnel', from: 7, to: 12, tint: [0.72, 1.05, 1.16] },
-  { id: 'lab', name: "Alchemist's Lab", from: 13, to: 18, tint: [0.80, 1.12, 0.86] },
-  { id: 'gold', name: 'Treasure Hall', from: 19, to: 24, tint: [1.3, 0.94, 1.02] },
-  { id: 'boiler', name: 'Boiler Room', from: 25, to: 30, tint: [1.18, 0.86, 0.72] },
-  { id: 'clock', name: 'Clock Tower', from: 31, to: 36, tint: [0.86, 0.9, 1.3] },
+  { id: 'bank', name: 'The Old Bank', from: 1, to: 6 },
+  { id: 'ice', name: 'Frozen Tunnel', from: 7, to: 12 },
+  { id: 'lab', name: "Alchemist's Lab", from: 13, to: 18 },
+  { id: 'gold', name: 'Treasure Hall', from: 19, to: 24 },
+  { id: 'boiler', name: 'Boiler Room', from: 25, to: 30 },
+  { id: 'clock', name: 'Clock Tower', from: 31, to: 36 },
 ];
 export const worldOf = (id) => WORLDS.find((w) => id >= w.from && id <= w.to) || WORLDS[0];
 
@@ -78,19 +80,37 @@ export function feet(level) {
   return { x: Math.max(6, level.match[0]), y: ground.get(level.id) };
 }
 
-function drawFlick(s, mood, time, aim) {
+// Where his feet are across each picture, when not in the middle.
+const STANCE = { 'flick-aim': 0.66, 'flick-throw': 0.52, 'flick-point': 0.42, 'flick-idea': 0.63 };
+let thrown = { t: -9, dir: 1 };
+let came = { id: 0, t: 0 };                    // when this level was first shown
+
+function drawFlick(s, mood, time, aim, idea) {
   const f = feet(s.level);
+  if (came.id !== s.level.id) came = { id: s.level.id, t: time };
+  let dir = 1;
   let name = 'flick-idle';
   let y = 0;
   let squash = Math.sin(time * 3) * 0.018;
   let rot = 0;
   let x = 0;
   if (aim) {                                     // leaning back, wound up
-    name = 'flick-lit';
+    name = 'flick-aim';
+    dir = Math.sign(aim.vx) || 1;
     const pull = Math.hypot(aim.vx, aim.vy) / 700;
-    rot = -Math.sign(aim.vx || 1) * 0.5 * pull;
+    rot = -dir * 0.34 * pull;
     x = -(aim.vx / 700) * 3.2;
     squash = -0.12 * pull + Math.sin(time * 40) * 0.012 * pull;
+  } else if (time - thrown.t < 0.42 && mood === 'run') {
+    name = 'flick-throw';
+    dir = thrown.dir;
+    const t = (time - thrown.t) / 0.42;
+    x = dir * 2.2 * Math.sin(Math.PI * t);
+    y = -Math.sin(Math.PI * t) * 3.4;
+    rot = dir * 0.2 * (1 - t);
+  } else if (mood === 'run' && s.level.sparks && !s.sparks && s.embers.every((e) => e.rest) && !gl.burning.n) {
+    name = 'flick-worry';                        // nothing left to throw, nothing burning
+    x = Math.sin(time * 34) * 0.16;
   } else if (mood === 'run') {
     name = 'flick-lit';
     if (s.tick < 40 && !s.level.sparks) {                         // up, and down onto the cord
@@ -108,10 +128,66 @@ function drawFlick(s, mood, time, aim) {
     rot = Math.sin(time * 1.6) * 0.06;
     x = Math.sin(time * 1.6) * 0.4;
   }
+  if (mood === 'setup' && !aim) {
+    const since = time - came.t;
+    if (idea) name = 'flick-idea';
+    else if (since < 2.6) {                      // here is the job
+      name = 'flick-point';
+      dir = f.x > W / 2 ? -1 : 1;
+      if (since < 0.3) y = -Math.sin((Math.PI * since) / 0.3) * 5;
+    }
+  }
   const p = gl.sizeOf(name);
   const h = p.h * TALL * (1 + squash);
   const w = p.w * TALL * (1 - squash);
-  gl.put(name, f.x + x, f.y + y - h / 2 + 0.4, w, h, rot);
+  const off = (0.5 - (STANCE[name] ?? 0.5)) * w * dir;
+  gl.put(name, f.x + x + off, f.y + y - h / 2 + 0.4, w * dir, h, rot);
+}
+
+// --- the back of the room ---------------------------------------------------------------
+
+// What hangs there: name, width in cells, turns a second, and if it needs a ledge to hang from.
+const PROPS = {
+  bank: [['d-chain', 6, 0, 1], ['d-chain', 5, 0, 1]],
+  lab: [['d-shelf', 23, 0, 0]],
+  gold: [['d-banner', 17, 0, 1]],
+  boiler: [['d-cog', 20, 0.05, 0]],
+  clock: [['d-gear', 32, 0.025, 0], ['d-cog', 18, -0.045, 0]],
+};
+const props = new Map();
+/** Finds room for them, once a level: clear of everything, always the same place. */
+function propsFor(level) {
+  if (props.has(level.id)) return props.get(level.id);
+  const { mat } = buildLevel(level);
+  const list = [];
+  const sum = new Int32Array((W + 1) * (H + 1));
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) sum[(y + 1) * (W + 1) + x + 1] = (mat[y * W + x] === EMPTY ? 0 : 1) + sum[y * (W + 1) + x + 1] + sum[(y + 1) * (W + 1) + x] - sum[y * (W + 1) + x];
+  const full = (x0, y0, x1, y1) => sum[y1 * (W + 1) + x1] - sum[y0 * (W + 1) + x1] - sum[y1 * (W + 1) + x0] + sum[y0 * (W + 1) + x0];
+  const f = feet(level);
+  for (const [name, w, turns, hangs] of PROPS[worldOf(level.id).id] || []) {
+    const p = gl.sizeOf(name);
+    const h = Math.ceil((w * p.h) / p.w);
+    let best = null;
+    for (let y = hangs ? 1 : 14; y + h + 3 < H; y += hangs ? 1 : 3) {
+      for (let x = 3; x + w + 3 < W; x += 3) {
+        if (full(x - 2, y, x + w + 2, y + h + 2)) continue;
+        if (hangs && full(x, y - 1, x + w, y) < w) continue;
+        const cx = x + w / 2; const cy = y + h / 2;
+        if (Math.hypot(cx - f.x, cy - f.y + 9) < 26 || list.some((q) => Math.hypot(q.x - cx, q.y - cy) < (q.w + w) * 0.62)) continue;
+        const score = ((x * 37 + y * 11 + level.id * 53) % 97) - (hangs ? 0 : y * 0.6);
+        if (!best || score > best.score) best = { name, x: cx, y: cy, w, h, turns, hangs, score };
+      }
+    }
+    if (best) list.push(best);
+  }
+  props.set(level.id, list);
+  return list;
+}
+function drawProps(level, time) {
+  for (const q of propsFor(level)) {
+    const sway = q.hangs ? Math.sin(time * 1.1 + q.x) * 0.035 : 0;
+    gl.put(q.name, q.x - sway * q.h * 0.5, q.y, q.w, q.h, q.turns * time * 6.283 + sway, 0.33, 0.31, 0.43);
+  }
 }
 
 // --- vaults ----------------------------------------------------------------------------
@@ -122,10 +198,12 @@ function vaultBehind(v) {
   if (v.open) gl.put('vault-open', v.x + v.w / 2, v.y + v.h - face(v) / 2, face(v), face(v));
 }
 
+const hits = new WeakMap();                    // vault -> the last hit that was shown
 function vaultFront(v, s) {
   if (v.open) return;
   const hurt = 1 - Math.max(0, v.hp) / v.max;
   const since = v.hit ? s.tick - v.hit : 99;
+  if (v.hit && v.hit !== hits.get(v)) { hits.set(v, v.hit); fx.crack(v.x + v.w / 2, v.y + v.h / 2, face(v) * 1.2); }
   const jolt = Math.max(0, 1 - since / 16);
   const x = v.x + v.w / 2 + Math.sin(since * 2.1) * jolt * 0.9;
   const y = v.y + v.h / 2;
@@ -162,11 +240,15 @@ function drawGadgets(s, mood, time, dt) {
     const hot = ready ? 1.12 + 0.12 * Math.sin(time * 6 + k) : 1;
     if (g.type === 'valve') {
       const spent = g.left ? 1 : 0.55;
-      gl.put('g-pipe', g.x + 0.5, g.y + (g.up ? 4 : -3.2), 13.6, 10.2, g.up ? Math.PI : 0, 1, 1, 1);
+      // The painted elbow: its mouth is left of the picture's right edge.
+      gl.put('g-pipe', g.x + 0.5 - 3.4, g.y + (g.up ? 4 : -4), 14.4, 12.5 * (g.up ? -1 : 1));
       gl.put('g-wheel', at.x, at.y, 12.5 * beat, 12.5 * beat, now * 2.6 + no + (g.on ? time * 0.6 : 0), hot * spent, spent, spent);
     } else if (g.type === 'bellows') {
-      const w = 21; const h = 14.4 * (1 - 0.52 * now) * beat;
-      gl.put('g-bellows', g.x - g.dir * (w / 2 - 1), at.y, w * g.dir, h, no * g.dir, hot);
+      const w = 21;
+      const shut = now > 0.5;
+      const p = gl.sizeOf(shut ? 'g-bellows2' : 'g-bellows');
+      const h = ((w * p.h) / p.w) * (shut ? 1.25 - 0.25 * now : 1 - 0.3 * now) * beat;
+      gl.put(shut ? 'g-bellows2' : 'g-bellows', g.x - g.dir * (w / 2 - 1), at.y, w * g.dir, h, no * g.dir, hot);
     } else {
       gl.put('g-tray', at.x, at.y, (2 * g.half + 1) * 1.14, 4.4, Math.atan(0.5) * now + no * 0.5);
       gl.put('g-hinge', at.x, at.y, 8.4 * beat, 8.4 * beat, now * 1.4 + no, hot);
@@ -182,6 +264,7 @@ let winds = [];
 /** A gust, drawn as streaks that run ahead of it. */
 export function puff(g) {
   gl.gust(g);
+  fx.dust(g.x, g.y, g.dir);
   for (let k = 0; k < 16; k++) winds.push({ x: g.x, y: g.y + R(-g.tall / 2, g.tall / 2), dir: g.dir, to: g.reach * R(0.75, 1), t: -k * 0.018, len: R(7, 15), bend: R(-2, 2) });
 }
 
@@ -206,29 +289,25 @@ function drawWinds(dt) {
 let trail = [];                                // the last throw, left on the board to learn from
 let watched = null;
 export function forget() { trail = []; watched = null; turned = new Map(); }
-export function threw(e) { trail = [[e.x / 256, e.y / 256]]; watched = e; }
-export function scrape(e) { for (let k = 0; k < 7; k++) spark(e.x, e.y, R(-45, 45), R(-55, 10), R(0.2, 0.5), k & 1 ? '#fff0b8' : '#ff9a3c', 0.8); }
+export function threw(e, time) {
+  const f = [e.x / 256, e.y / 256];
+  thrown = { t: time, dir: Math.sign(e.vx) || 1 };
+  fx.flash(f[0], f[1], 16);
+  trail = [[e.x / 256, e.y / 256]]; watched = e;
+}
+export function scrape(e) { fx.flash(e.x, e.y, 11); for (let k = 0; k < 7; k++) spark(e.x, e.y, R(-45, 45), R(-55, 10), R(0.2, 0.5), k & 1 ? '#fff0b8' : '#ff9a3c', 0.8); }
 
-function drawEmbers(s, time) {
+function drawEmbers(s) {
   if (watched && s.embers.includes(watched) && !watched.rest) {
     const [x, y] = trail[trail.length - 1];
     if (trail.length < 90 && Math.hypot(watched.x / 256 - x, watched.y / 256 - y) > 3.4) trail.push([watched.x / 256, watched.y / 256]);
   } else watched = null;
-  ctx.fillStyle = '#ffe3a6';
-  trail.forEach(([x, y], k) => { ctx.globalAlpha = 0.42 - 0.2 * (k / trail.length); ctx.beginPath(); ctx.arc(x, y, 0.62, 0, 7); ctx.fill(); });
+  ctx.fillStyle = '#ffe3a6'; ctx.strokeStyle = 'rgba(24,10,44,.6)'; ctx.lineWidth = 0.7;
+  trail.forEach(([x, y], k) => { ctx.globalAlpha = 0.75 - 0.35 * (k / trail.length); ctx.beginPath(); ctx.arc(x, y, 0.7, 0, 7); ctx.stroke(); ctx.fill(); });
   ctx.globalAlpha = 1;
-  ctx.globalCompositeOperation = 'lighter';
   for (const e of s.embers) {
-    const x = e.x / 256; const y = e.y / 256;
-    const dim = e.rest ? e.rest / 50 : 1;
-    const r = (5.4 + Math.sin(time * 30) * 0.5) * dim + 0.6;
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, 'rgba(255,252,225,1)'); g.addColorStop(0.22, 'rgba(255,205,90,.95)'); g.addColorStop(0.5, 'rgba(255,110,30,.4)'); g.addColorStop(1, 'rgba(255,60,10,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
-    if (!e.rest && Math.random() < 0.6) spark(x, y, R(-8, 8) - e.vx * 0.02, R(-8, 8) - e.vy * 0.02, R(0.15, 0.4), '#ffb648', 0.7);
+    if (!e.rest && Math.random() < 0.5) spark(e.x / 256, e.y / 256, R(-8, 8) - e.vx * 0.02, R(-8, 8) - e.vy * 0.02, R(0.15, 0.4), '#ffb648', 0.7);
   }
-  ctx.globalCompositeOperation = 'source-over';
 }
 
 /** The first moment of the arc, and no more. Where it lands is the puzzle. */
@@ -360,8 +439,49 @@ function drawHint(s, h, time) {
   ctx.fillText(String(h.n), h.x - w / 2 - 1, h.y - t / 2 + 0.8);
 }
 
+/** The white glove, its fingertip at (x, y). */
+function drawHand(x, y, size, a = 1) {
+  const i = pics['ui-glove'];
+  const h = (size * i.height) / i.width;
+  ctx.globalAlpha = a;
+  ctx.drawImage(i, x - size * 0.38, y, size, h);
+  ctx.globalAlpha = 1;
+}
+
+/** Press, pull back, let go: shown on the open board until it is understood. */
+function drawPullMe(time) {
+  const t = (time % 2.6) / 2.6;
+  const from = { x: 74, y: 96 };
+  const k = t < 0.18 ? 0 : t < 0.6 ? ((t - 0.18) / 0.42) ** 0.8 : 1;
+  const x = from.x - 34 * k;
+  const y = from.y + 24 * k;
+  const a = t < 0.08 ? t / 0.08 : t > 0.72 ? Math.max(0, 1 - (t - 0.72) / 0.1) : 1;
+  if (k > 0 && t < 0.72) {
+    ctx.lineCap = 'round'; ctx.setLineDash([0.1, 3.4]); ctx.lineWidth = 1.7; ctx.strokeStyle = 'rgba(255,243,207,.8)';
+    ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(x, y); ctx.stroke(); ctx.setLineDash([]);
+  }
+  ctx.strokeStyle = `rgba(255,215,110,${0.8 * a})`; ctx.lineWidth = 0.9;
+  ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.stroke();
+  drawHand(x, y, t > 0.12 && t < 0.72 ? 17 : 19, a);
+}
+
+/** Holding a piece or a throw slows time. An hourglass says so. */
+let sand = 0;
+function drawSand(on, time, dt) {
+  sand += ((on ? 1 : 0) - sand) * (1 - Math.exp(-dt * 14));
+  if (sand < 0.03) return;
+  const i = pics['ui-glass'];
+  ctx.save();
+  ctx.translate(W / 2, 12);
+  ctx.rotate(Math.sin(time * 3) * 0.14);
+  ctx.scale(sand, sand);
+  ctx.globalAlpha = 0.95 * sand;
+  ctx.drawImage(i, -5.6, -5.6 * (i.height / i.width), 11.2, 11.2 * (i.height / i.width));
+  ctx.restore();
+}
+
 /** Ripples around Flick: tap here. */
-function drawTapMe(level, time) {
+function drawTapMe(level, time, hand) {
   const f = feet(level);
   for (const o of [0, 0.5]) {
     const t = (time * 0.7 + o) % 1;
@@ -369,6 +489,7 @@ function drawTapMe(level, time) {
     ctx.lineWidth = 0.9 * (1 - t) + 0.2;
     ctx.beginPath(); ctx.arc(f.x, f.y - 9, 9 + t * 7, 0, 7); ctx.stroke();
   }
+  if (hand) drawHand(f.x + 2, f.y - 6 + Math.max(0, Math.sin(time * 5)) * 3, 17);
 }
 
 function drawDied(i, time) {
@@ -390,9 +511,9 @@ function spark(x, y, vx, vy, life, col, size = 1) {
 
 export function boom(e) {
   gl.burst(e.x, e.y, e.reach * 1.5);
-  rings.push({ x: e.x, y: e.y, r: 2, to: e.reach * 2.1, t: 0 });
+  fx.blast(e);
   cam.shake = Math.min(9, cam.shake + 1.2 + e.n / 34);
-  cam.flash = Math.min(0.4, cam.flash + e.n / 700);
+  cam.flash = Math.min(0.26, cam.flash + e.n / 900);
   for (let k = 0; k < 8 + e.n / 7; k++) {
     const a = R(0, 6.28);
     const v = R(20, 60 + e.reach * 4);
@@ -402,9 +523,9 @@ export function boom(e) {
 
 export function opened(e, v) {
   cam.shake = 13;
-  cam.flash = 0.7;
+  cam.flash = 0.42;
   gl.burst(e.x, e.y, 26);
-  rings.push({ x: e.x, y: e.y, r: 4, to: 70, t: 0 }, { x: e.x, y: e.y, r: 2, to: 46, t: -0.08 });
+  fx.burstOpen(e);
   // The door comes off, straight at the player.
   doors.push({ x: e.x, y: e.y, vx: e.x > W / 2 ? -16 : 16, vy: -62, rot: 0, z: face(v) * 0.76, t: 0 });
   for (let k = 0; k < 22; k++) coins.push({ x: e.x + R(-6, 6), y: e.y, vx: R(-58, 58), vy: R(-150, -60), rot: R(0, 6), z: R(5, 9.5), f: R(0, 4), t: 0 });
@@ -435,6 +556,8 @@ export function pop(p) {
   for (let k = 0; k < 8; k++) { const a = (k / 8) * 6.28; spark(p.x + Math.cos(a) * 6, p.y + Math.sin(a) * 6, Math.cos(a) * 30, Math.sin(a) * 30, 0.3, '#ffffff', 0.8); }
 }
 
+export const hiss = (i, time) => fx.hiss(i % W, (i / W) | 0, time);
+export const pouring = fx.pour;
 export function chips(i) { spark(i % W, (i / W) | 0, R(-40, 40), R(-60, 0), R(0.3, 0.7), '#a9aed8', 0.9); }
 
 /** One counter, not a pile of them: a new number takes over from the last. */
@@ -444,6 +567,7 @@ export function count(text, x, y, col = '#fff', big = 1) {
 
 export function clearFx() {
   sparks = []; rings = []; floats = []; doors = []; coins = []; winds = []; watched = null;
+  fx.clear();
   cam.shake = 0; cam.flash = 0;
   gl.calm();
 }
@@ -539,12 +663,15 @@ export function render(s, opts) {
   const hints = (opts.hints || []).filter((h) => !h.move);
   const cues = (opts.hints || []).filter((h) => h.move);
   gl.draw(s, {
-    cam: org, per: org.per, time, dt, flow: opts.flow ?? dt, tint: worldOf(s.level.id).tint, wall: WORLDS.indexOf(worldOf(s.level.id)),
-    behind() { for (const v of s.vaults) vaultBehind(v); },
+    cam: org, per: org.per, time, dt, flow: opts.flow ?? dt, wall: worldOf(s.level.id).id,
+    behind() { drawProps(s.level, time); fx.behind(s, time); for (const v of s.vaults) vaultBehind(v); },
     front() {
+      fx.fire(s, opts.flow ?? dt);
       for (const v of s.vaults) vaultFront(v, s);
       drawGadgets(s, mode, time, dt);
-      drawFlick(s, mode, time, opts.aim);
+      drawFlick(s, mode, time, opts.aim, opts.hints?.length);
+      for (const e of s.embers) fx.comet(e, time);
+      fx.air(opts.flow ?? dt);
       for (const h of hints) gl.put(`p-${h.kind}`, h.x, h.y, HELD[h.kind][0], HELD[h.kind][1], 0, 1, 1, 1, 0.55 + 0.2 * Math.sin(time * 4));
       if (g) drawHeld(g, time);
       flying(dt);
@@ -555,13 +682,15 @@ export function render(s, opts) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(q, 0, 0, q, -org.x * q, -org.y * q);
-  if (opts.tapMe) drawTapMe(s.level, time);
+  if (opts.tapMe) drawTapMe(s.level, time, opts.hand);
+  if (opts.pullMe) drawPullMe(time);
   for (const h of hints) drawHint(s, h, time);
   drawLeft(s, mode);
-  if (s.level.sparks) drawEmbers(s, time);
+  if (s.level.sparks) drawEmbers(s);
   for (const h of cues) drawMove(s, h, time);
   if (opts.aim) drawAim(s, opts.aim, time);
   drawWinds(dt);
+  drawSand(opts.slowed, time, dt);
   if (g && g.at) drawShadow(s, g.kind, g.at.x, g.at.y, time);
   if (opts.died >= 0) drawDied(opts.died, time);
   drawFx(dt);

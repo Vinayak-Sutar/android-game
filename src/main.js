@@ -12,6 +12,7 @@ import { BUILD, BUILT, latestBuild, hardRefresh } from './update.js';
 
 const $ = (id) => document.getElementById(id);
 const SAVE = 'boomvault.save.2';
+const FIRST_THROW = LEVELS.find((l) => l.sparks).id;
 const UNLOCK_ALL = true;    // for testing: every level is open. Set to false before release.
 
 // --- saved progress ------------------------------------------------------------
@@ -55,6 +56,7 @@ const game = {
     live.push(p);
     sfx.drop(p.kind);
     if (PIECES[p.kind].r) view.pop(p);
+    view.pouring(game.pieces.length + live.length, p.kind);
     return true;
   },
   tapGadget(k) {
@@ -66,7 +68,7 @@ const game = {
     if (mode === 'setup') light();
     if (!fling(sim, vx, vy)) return;
     did('throw', () => true);
-    view.threw(sim.embers.at(-1));
+    view.threw(sim.embers.at(-1), time);
     drawTray();
   },
   changed() { rebuild(); drawTray(); },
@@ -79,6 +81,7 @@ const game = {
     pouring = 1;
     sfx.drop(game.pieces.at(-1).kind);
     if (PIECES[game.pieces.at(-1).kind].r) view.pop(game.pieces.at(-1));
+    view.pouring(game.pieces.length, game.pieces.at(-1).kind);
     drawTray();
   },
   refused(onBoard) { if (onBoard) sfx.no(); else sfx.tap(); },
@@ -176,15 +179,29 @@ function drawTray() {
   go.textContent = mode === 'setup' ? 'Light' : mode === 'run' ? 'Stop' : 'Retry';
   if (mode === 'lost' || (mode === 'setup' && game.pieces.length === level.tray.length && !level.sparks)) go.classList.add('pulse');
   document.body.classList.toggle('lost', mode === 'lost');
+  showHow();
   $('reset').disabled = mode === 'setup' && !placed;
   $('ask').disabled = mode === 'run' || mode === 'won';
 }
 
-function tip(text, bad) {
+/** The very first piece: a hand shows how to drag it. */
+function showHow() {
+  const slot = $('tray').querySelector('.slot');
+  const on = mode === 'setup' && level.id === 1 && !game.pieces.length && !input.ghost && !!slot;
+  if (on) {
+    const b = slot.getBoundingClientRect();
+    $('glove').style.left = `${b.left + b.width / 2 - 14}px`;
+    $('glove').style.top = `${b.top + b.height * 0.42}px`;
+  }
+  $('glove').classList.toggle('on', on);
+}
+
+/** What Flick says. look: the face he pulls, 'bad', 'idea' or 'blow'. */
+function tip(text, look = '') {
   const say = $('say');
   if ($('tip').textContent !== text) { say.classList.remove('hop'); void say.offsetWidth; say.classList.add('hop'); }
   $('tip').textContent = text;
-  say.classList.toggle('bad', !!bad);
+  for (const c of ['bad', 'idea', 'blow']) say.classList.toggle(c, c === look);
 }
 
 // --- flow -------------------------------------------------------------------------
@@ -215,12 +232,15 @@ function load(id) {
   show(null);
   $('name').innerHTML = `<b>${level.id}</b>${level.name}`;
   room(view.worldOf(level.id).id);
-  tip(level.tip);
+  tip(level.tip, mood());
   for (const id of ['ask', 'after-hint']) $(id).classList.remove('pulse');
   buildTray();
   drawTray();
   fit();
+  showHow();
 }
+
+const mood = () => (sim.gads.some((g) => g.type === 'bellows') ? 'blow' : '');
 
 /** Nothing done yet in this run. */
 function fresh() { live = []; moves = 0; shift = 0; done = new Set(); }
@@ -252,7 +272,7 @@ function again() {
   mode = 'setup';
   rebuild();
   show(null);
-  tip(level.tip);
+  tip(level.tip, mood());
   drawTray();
 }
 
@@ -264,7 +284,7 @@ function lose() {
   // Stuck players may move on.
   $('after-skip').hidden = fails < 4 || level.id === LEVELS.length;
   sfx.lost();
-  tip(failReason(sim), true);
+  tip(failReason(sim), 'bad');
   drawTray();
 }
 
@@ -292,7 +312,7 @@ function win() {
   });
 }
 
-const LOCK = '<svg viewBox="0 0 24 24"><path d="M6 10V8a6 6 0 0112 0v2h1a1 1 0 011 1v9a2 2 0 01-2 2H6a2 2 0 01-2-2v-9a1 1 0 011-1zm3 0h6V8a3 3 0 00-6 0z"/></svg>';
+const LOCK = `<img class="lock" src="${urlOf('ui-lock')}" alt="">`;
 const starRow = (n) => [1, 2, 3].map((k) => `<img src="${urlOf('star')}" alt="" class="${k > n ? 'off' : ''}">`).join('');
 
 function levelList() {
@@ -373,7 +393,7 @@ function askHint() {
 }
 
 const acts = {
-  nudge() { paused = false; show(null); tip(level.hint); },
+  nudge() { paused = false; show(null); tip(level.hint, 'idea'); },
   async piece() {
     if (!await rewarded()) return;
     save.hints[level.id] = shown() + 1;
@@ -381,7 +401,7 @@ const acts = {
     paused = false;
     show(null);
     sfx.star(1);
-    tip(steps()[shown() - 1].move ? 'Light me, then do it when the gold ring closes.' : steps().length > 1 ? 'Let it go inside the gold line. Mind the order.' : 'Let it go inside the gold line.');
+    tip(steps()[shown() - 1].move ? 'Light me, then do it when the gold ring closes.' : steps().length > 1 ? 'Let it go inside the gold line. Mind the order.' : 'Let it go inside the gold line.', 'idea');
   },
   play() { goFull(); load(save.open); },
   levels: levelList,
@@ -478,7 +498,8 @@ function hear(e) {
     case 'press': view.press(e); sfx.press(); break;
     case 'fizz': view.fizz(e.i); sfx.fizz(); break;
     case 'catch': if (e.m !== POWDER) sfx.catches(); break;
-    case 'hiss': case 'melt': sfx.hiss(); break;
+    case 'hiss': view.hiss(e.i, time); sfx.hiss(); break;
+    case 'melt': sfx.hiss(); break;
     case 'match': sfx.match(); break;
     case 'valve': sfx.valve(e.on); break;
     case 'bellows': sfx.puff(); view.puff(sim.gads[e.k]); break;
@@ -545,6 +566,10 @@ function advance(dt) {
     mode, ghost: g, time, dt, flow: paused ? 0 : dt * slow.rate,
     hints: calmNow || mode === 'run' ? hintList() : [],
     aim: input.aim,
+    // Until the first win: how to pull back and let go.
+    pullMe: calmNow && level.id === FIRST_THROW && !save.stars[level.id] && !input.aim && !hintList().length,
+    hand: level.id <= 3,
+    slowed: mode === 'run' && !paused && !!(input.ghost || input.aim),
     tapMe: calmNow && !g && !input.aim && !level.sparks && (game.pieces.length > 0 || !level.tray.length),
     died: mode === 'lost' && !sim.hurt ? sim.lastHot : -1,
   });

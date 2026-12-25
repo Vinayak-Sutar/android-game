@@ -31,6 +31,19 @@
   .icon{--under:var(--lip);flex:none;width:44px;height:44px;border-radius:14px;padding:0;background:linear-gradient(180deg,#5a489b,var(--card-hi));display:grid;place-items:center}
   .icon svg{width:22px;height:22px;stroke:#fff;fill:none;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
 
+  /* Painted faces under the words. The corners keep their shape, the middle stretches. */
+  .icon,.plain,.tile,.slot,.lv{position:relative;isolation:isolate}
+  .icon,.icon:active,.plain,.plain:active,.tile,.tile:active,.slot,#tray.live .slot:not(.used),.slot.used,.lv,.lv.done,.lv:disabled,#levels .lv:active{background:none;box-shadow:none}
+  .icon::before,.plain::before,.tile::before,.slot::before,.lv::before{content:"";position:absolute;z-index:-1;inset:0;border:15px solid transparent;border-image:url(./assets/ui-square.webp) 52 fill/15px;border-radius:13px;box-shadow:0 5px 8px rgba(8,4,24,.45);pointer-events:none}
+  .slot::before,.lv::before,.tile::before{border-width:18px;border-image-width:18px}
+  .icon:active::before,.plain:active::before,.tile:active::before,.lv:active::before{filter:brightness(.82)}
+  .slot.used::before{opacity:.3;filter:grayscale(.6)}
+  #tray.live .slot:not(.used)::before{box-shadow:0 0 0 2px var(--gold),0 0 10px var(--gold)}
+  .lv.done::before{filter:brightness(1.2)}
+  .lv:disabled::before{filter:grayscale(.75) brightness(.5)}
+  .lv.next::before,#ask::before{border-image:none;border:0;inset:2px;border-radius:13px;background:linear-gradient(180deg,#ffe37d,var(--gold) 52%,#ffb32e);box-shadow:0 0 0 2px #a85c10,inset 0 0 0 2px #fff0b0,0 5px 0 1px var(--gold-lip)}
+  .deal.big::before{content:none}
+
   /* The room, the world, and the glass on top. */
   #room{position:fixed;inset:0;background:center top/cover no-repeat}
   #room::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(14,8,34,.5),rgba(14,8,34,.05) 26%,rgba(14,8,34,.12) 60%,rgba(14,8,34,.5))}
@@ -46,9 +59,11 @@
   #tip{position:relative;flex:1;min-height:48px;padding:6px 13px;border-radius:16px;background:#fffaf0;color:#3a2551;font-size:14.5px;line-height:1.2;font-weight:700;display:flex;align-items:center;gap:10px;box-shadow:0 4px 0 rgba(20,10,50,.4)}
   #tip::before{content:"";position:absolute;left:-7px;top:50%;margin-top:-7px;border:7px solid transparent;border-left:0;border-right-color:#fffaf0}
   #say.bad #face{background-image:url(./assets/flick-lost.webp)}
+  #say.idea #face{background:#ffe9c4 url(./assets/flick-idea.webp) -23px -5px/71px auto no-repeat}
+  #say.blow #face{background:#ffe9c4 url(./assets/flick-blow.webp) -5px 3px/72px auto no-repeat}
   #say.bad #tip{background:#ffe0dc;color:#7a1626}
   #say.bad #tip::before{border-right-color:#ffe0dc}
-  #ask{pointer-events:auto;--under:var(--gold-lip);background:linear-gradient(180deg,#ffe37d,var(--gold) 52%,#ffb32e)}
+  #ask{pointer-events:auto}
   #ask svg{width:24px;height:24px;stroke:#5a2503;stroke-width:2.6}
   #ask.pulse{animation:pulse .6s ease-in-out infinite alternate}
   #say.hop #tip,#say.hop #face{animation:hop .32s cubic-bezier(.2,1.8,.5,1)}
@@ -89,17 +104,22 @@
   #after-hint.pulse{animation:pulse .6s ease-in-out infinite alternate}
   #after [hidden]{display:none}
   #tray.locked .slot{opacity:.45}
-  #go{flex:none;width:88px;height:88px;border-radius:50%;padding:0;font-weight:900;font-size:19px;color:#fff;text-shadow:0 2px 0 rgba(90,0,10,.55);
-    background:radial-gradient(circle at 36% 24%,#ff9a78,var(--red) 55%,#dd3440);box-shadow:0 6px 0 var(--red-lip),0 10px 18px rgba(8,4,24,.5),inset 0 3px 0 rgba(255,255,255,.35),0 0 0 4px rgba(255,255,255,.12)}
-  #go:active{transform:translateY(4px);box-shadow:0 2px 0 var(--red-lip),0 4px 8px rgba(8,4,24,.5),inset 0 3px 0 rgba(255,255,255,.25)}
-  #go.again{background:radial-gradient(circle at 36% 24%,#8d7ad8,#5f4cab 60%,#4f3e95);box-shadow:0 6px 0 var(--lip),0 10px 18px rgba(8,4,24,.5),inset 0 3px 0 rgba(255,255,255,.3)}
-  .lost #go.again{color:#5a2503;text-shadow:0 1px 0 rgba(255,255,255,.45);background:radial-gradient(circle at 36% 24%,#fff0a8,var(--gold) 55%,#ffae2b);box-shadow:0 6px 0 var(--gold-lip),0 10px 18px rgba(8,4,24,.5),inset 0 3px 0 rgba(255,255,255,.5),0 0 0 4px rgba(255,255,255,.12)}
+  #go{flex:none;width:92px;height:93px;border-radius:50%;padding:0;font-weight:900;font-size:19px;color:#fff;text-shadow:0 2px 0 rgba(90,0,10,.55);
+    background:url(./assets/ui-red.webp) center/100% 100% no-repeat;box-shadow:0 7px 12px rgba(8,4,24,.5)}
+  #go:active{transform:translateY(3px) scale(.97);filter:brightness(.86)}
+  #go.again{background-image:url(./assets/ui-round.webp)}
+  .lost #go.again{color:#5a2503;text-shadow:0 1px 0 rgba(255,255,255,.45);background:radial-gradient(circle at 36% 24%,#fff0a8,var(--gold) 55%,#ffae2b);box-shadow:inset 0 0 0 4px #a85c10,inset 0 0 0 7px #fff0b0}
   #go.pulse{animation:pulse .7s ease-in-out infinite alternate}
   @keyframes pulse{to{transform:scale(1.08)}}
 
+  /* A hand that shows how, once. */
+  #glove{position:fixed;width:46px;z-index:3;display:none;filter:drop-shadow(0 4px 4px rgba(8,4,24,.5))}
+  #glove.on{display:block;animation:lift 2.1s ease-in-out infinite}
+  @keyframes lift{0%{opacity:0;transform:translate(6px,14px)}14%{opacity:1;transform:none}26%{transform:scale(.88)}76%{opacity:1;transform:translateY(-170px) scale(.88)}88%,100%{opacity:0;transform:translateY(-170px)}}
+
   .sheet{position:fixed;inset:0;display:none;flex-direction:column;align-items:center}
   .sheet.on{display:flex}
-  .front #world,.front #board,.front #top,.front #say,.front #bottom{visibility:hidden}
+  .front #world,.front #board,.front #top,.front #say,.front #bottom,.front #glove{visibility:hidden}
 
   /* Title: Flick and a vault act out the whole game in four seconds. */
   #title{justify-content:space-between;padding:calc(5vh + var(--safe-t)) 20px calc(16px + var(--safe-b));background:radial-gradient(90% 46% at 50% 58%,rgba(255,176,80,.20),transparent),linear-gradient(180deg,transparent 55%,rgba(14,8,34,.8) 82%)}
@@ -157,9 +177,9 @@
   .lv span img{width:clamp(12px,3.7vw,18px)}
   img.off{filter:brightness(0);opacity:.35}
   .lv.done{background:linear-gradient(180deg,#8f7be0,#5f4cab)}
-  .lv.next{background:linear-gradient(180deg,#ffe37d,var(--gold) 52%,#ffb32e);color:#5a2503;text-shadow:none;box-shadow:0 5px 0 var(--gold-lip),inset 0 2px 0 rgba(255,255,255,.5);animation:pulse .8s ease-in-out infinite alternate}
+  .lv.next{background:none;color:#5a2503;text-shadow:none;animation:pulse .8s ease-in-out infinite alternate}
   .lv:disabled{background:rgba(24,15,56,.78);box-shadow:inset 0 0 0 2px rgba(255,255,255,.1);cursor:default}
-  .lv svg{width:21px;height:21px;fill:rgba(255,255,255,.42)}
+  .lv .lock{width:46%;opacity:.85}
 
   #pause,#hint{justify-content:center;gap:16px;background:rgba(14,8,34,.72);padding:18px}
   .panel{display:flex;flex-direction:column;align-items:stretch;gap:15px;width:min(100%,330px);padding:22px 22px 14px;border-radius:28px;background:linear-gradient(180deg,#41337a,#2b2058);box-shadow:0 0 0 3px rgba(255,255,255,.12),0 8px 0 #120b2c,0 22px 50px rgba(4,0,16,.6);text-align:center}
@@ -177,7 +197,7 @@
   #win .panel{width:min(100%,420px);pointer-events:auto;padding:0 18px 20px;gap:10px;align-items:center}
   #win.on .panel{animation:rise .42s cubic-bezier(.2,1.35,.5,1)}
   @keyframes rise{from{transform:translateY(110%)}}
-  #win h2{color:var(--gold);font-size:30px}
+  #win h2{width:min(100%,320px);height:102px;margin:-6px 0 -14px;padding-top:29px;background:url(./assets/ui-ribbon.webp) center top/auto 138px no-repeat;color:#5a2503;font-size:25px;line-height:1;text-shadow:0 1px 0 rgba(255,255,255,.55)}
   #stars{display:flex;align-items:flex-end;gap:4px;margin-top:-38px}
   #stars i{position:relative;width:78px;height:76px;background:url(./assets/star.webp) center/contain no-repeat}
   #stars i:nth-child(2){width:98px;height:96px;margin-bottom:12px}
@@ -192,7 +212,7 @@
   .pair{display:grid;grid-template-columns:1fr 1fr;gap:15px 12px}
   .pair .plain{padding:0 6px}
   @media (max-height:700px){#title{padding-top:calc(2vh + var(--safe-t));padding-bottom:calc(4px + var(--safe-b))}#logo{width:min(80vw,38vh)}#scene{width:32vh}#title .col{gap:10px}#title .big{min-height:52px}#title .plain{min-height:42px}#load{margin:17px 0}}
-  @media (max-height:620px){.slot{height:62px}#go{width:74px;height:74px;font-size:17px}#tray.many .slot{height:46px}}
+  @media (max-height:620px){.slot{height:62px}#go{width:78px;height:79px;font-size:17px}#tray.many .slot{height:46px}}
   @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -219,6 +239,8 @@
   </div>
   <button id="go">Light</button>
 </div>
+
+<img id="glove" src="./assets/ui-glove.webp" alt="">
 
 <div class="sheet" id="win">
   <div class="panel">

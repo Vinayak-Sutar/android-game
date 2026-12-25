@@ -11,9 +11,10 @@
 import { W, H, tiltCells } from './sim.js';
 import { createFluid } from './fluid.js';
 import {
-  EMPTY, FIRE, STEAM, SMOKE, OIL, WATER, POWDER, WOOD, FUSE, GOLD, VAULT, GAS, SALT, COPPER, HEAVY, PLATE,
+  EMPTY, STONE, FIRE, STEAM, SMOKE, OIL, WATER, POWDER, WOOD, FUSE, GOLD, VAULT, GAS, SALT, COPPER, HEAVY, PLATE,
 } from './materials.js';
-import { SPRITES, pics } from './assets.js';
+import { SPRITES, PLACES, pics } from './assets.js';
+import { FX } from './fx-map.js';
 
 const LW = W / 4;                              // the soft light map is 4 x 4 cells a dot
 const LH = H / 4;
@@ -24,9 +25,9 @@ in vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }`;
 const WORLD = `#version 300 es
 precision highp float;
 precision highp int;
-uniform sampler2D uGrid, uField, uLight, uRock, uMats, uMats2, uDye, uSkin;
+uniform sampler2D uGrid, uField, uLight, uRock, uMats, uMats2, uDye, uSkin, uWallTex, uEdge, uFlow, uScorch;
 uniform float uFluid;                          // 1 when the fluid runs, 0 for the simple smoke
-uniform int uWall;                             // how this place builds its walls
+uniform vec4 uBuild;                           // cells to a wall tile, cells to an edge strip, its height, how much of its top to skip
 uniform vec2 uOrg, uRes;
 uniform float uPer, uTime;
 uniform vec3 uTint;
@@ -51,90 +52,39 @@ vec3 metal(vec2 p, vec2 quarter, float size){
 }
 vec4 field(vec2 p){ return texture(uField, p / SIZE); }
 
-/* Blocks laid in rows. x: 0 in a joint, 1 on a block. y: lean of its edge, up to
-   the light or away. z: a number of its own for every block. */
-vec3 laid(vec2 p, vec2 size, float shift, float gap){
-  float row = floor(p.y / size.y);
-  vec2 q = vec2(p.x + shift * size.x * mod(row, 2.), p.y);
-  vec2 id = floor(q / size), f = q - id * size, r = size - f;
-  float k = min(min(f.x, f.y), min(r.x, r.y));
-  float lit = max(1. - f.y / (gap * 3.), 1. - f.x / (gap * 3.)), dim = max(1. - r.y / (gap * 3.), 1. - r.x / (gap * 3.));
-  return vec3(smoothstep(gap * .35, gap, k), clamp(lit, 0., 1.) - clamp(dim, 0., 1.), hash(id + 3.7));
-}
+/* A tile laid over the world, size cells wide. Safe inside a branch. */
+vec4 tile(sampler2D t, vec2 p, float size){ return textureGrad(t, p / size, vec2(uPer / size, 0.), vec2(0., -uPer / size)); }
+/* Painted light and dark: r water light, g folds in oil, b wisps. */
+vec3 flow(vec2 p, float size){ return tile(uFlow, p, size).rgb; }
 
-/* The painted face of one block: a patch of the rock, far enough in that a
-   block shows brushwork and not a whole cobble. */
-vec3 patch_(vec2 p, float id, float size){
-  vec2 uv = p / size + vec2(fract(id * 7.13), fract(id * 3.71));
-  return textureGrad(uRock, uv, dFdx(p) / size, dFdy(p) / size).rgb;
-}
-
-/* The walls of each place, and what grows, lies or shines along their tops. */
-vec3 wall(vec2 p, float d, vec2 gd, float glow){
-  const vec2 e = vec2(.55, 0.);
+/* The painted wall of each place. down: cells below the ledge straight above. */
+vec3 wall(vec2 p, float d, float down, float glow, float heat){
+  const vec2 e = vec2(.5, 0.);
   const vec3 L = vec3(.33);
-  vec3 b = vec3(1., 0., .5);
-  float zoom = 52., id = 0.;
-  if (uWall == 0) { b = laid(p, vec2(17., 8.5), .5, .62); zoom = 170.; }
-  else if (uWall == 2) { b = laid(p, vec2(24., 12.), .5, .75); zoom = 190.; }
-  else if (uWall == 4) { b = laid(p, vec2(24., 20.), 0., .6); zoom = 120.; }
-  else if (uWall == 5) { b = laid(p, vec2(12., 6.), .5, .5); zoom = 150.; }
-  if (zoom > 60.) id = b.z;
-  vec3 c = patch_(p, id, zoom);
-  vec2 lean = vec2(dot(c - patch_(p + e.xy, id, zoom), L), dot(c - patch_(p + e.yx, id, zoom), L)) * (zoom > 60. ? 9. : 5.);
-  float deep = mix(1.6, .62, smoothstep(0., 15., d));
-  if (uWall == 0) {                                        /* bank: big dressed bricks */
-    c = mix(vec3(.30,.27,.50), c, .46) * (.78 + .46 * b.z);
-  } else if (uWall == 1) {                                 /* ice: blue veins that catch the light */
-    float v = abs(noise(p * .085 + 3.) + .5 * noise(p * .19) - .78);
-    c += vec3(.10,.30,.42) * (1. - smoothstep(.0, .045, v)) * .55;
-  } else if (uWall == 2) {                                 /* lab: great blocks, damp in the joints */
-    c = mix(vec3(.27,.33,.40), c, .6) * (.80 + .40 * b.z);
-    c = mix(c, vec3(.20,.44,.20), smoothstep(.45, .85, noise(p * .16) + .35 * (1. - b.x)) * .5);
-  } else if (uWall == 3) {                                 /* treasury: marble with gold run into the cracks */
-    c = patch_(p, .3, 120.);
-    c = mix(vec3(.36,.27,.50), c, .5) * 1.05;
-    float n = noise(p * .045) * 2.4 + noise(p * .13) * .9 + noise(p * .4) * .18;
-    float v = abs(fract(n) - .5);
-    c *= .82 + .36 * smoothstep(.0, .30, v);
-    float g = 1. - smoothstep(.008, .034, v);
-    c = mix(c, vec3(1.,.74,.28) * (.8 + .5 * noise(p * .9 + uTime * .3)), g * .9);
-  } else if (uWall == 4) {                                 /* boiler room: riveted plates */
-    c = mix(c, vec3(dot(metal(p, vec2(1,0), 30.), L)) * vec3(1.22,.86,.68), .72) * (.80 + .42 * b.z);
-    c += vec3(.20,.07,.01) * smoothstep(.55, .85, noise(p * vec2(.30,.08) + 9.)) * .6;
-    vec2 q = min(mod(p, vec2(24., 20.)), vec2(24., 20.) - mod(p, vec2(24., 20.))) - vec2(2.7);
-    float n = length(q);
-    c = mix(c, c * .4, 1. - smoothstep(.95, 1.5, n));
-    c = mix(c, vec3(.96,.70,.50) * (.95 - .35 * n), 1. - smoothstep(.75, .98, n));
-  } else {                                                 /* clock tower: narrow bricks, some of brass */
-    c = mix(vec3(.26,.30,.46), c, .55) * (.76 + .48 * b.z);
-    c = mix(c, vec3(.98,.70,.30) * (.5 + 1.1 * dot(c, L)), step(.91, b.z) * .9);
-  }
-  c *= uTint * deep;
-  c *= 1. + clamp(dot(lean, vec2(.6, 1.)), -.4, .6);       /* the grain of the stone, lit from above */
-  c *= mix(.34, 1., b.x) * (1. + .42 * b.y * b.x);
+  float size = uBuild.x;
+  vec3 c = tile(uWallTex, p, size).rgb;
+  float lum = dot(c, L);
+  vec2 lean = vec2(lum - dot(tile(uWallTex, p + e.xy, size).rgb, L), lum - dot(tile(uWallTex, p + e.yx, size).rgb, L)) * 5.;
+  c *= uTint * mix(1.5, .62, smoothstep(0., 16., d));
+  c *= 1. + clamp(dot(lean, vec2(.5, 1.)), -.25, .35);
+  /* Soot, and embers in its cracks while it is hot. */
+  float soot = texture(uLight, p / SIZE).a * (.55 + .7 * noise(p * .35)) * (1. - smoothstep(3., 11., d));
+  vec3 burnt = tile(uScorch, p, 46.).rgb;
+  float ember = clamp((burnt.r - burnt.b) * 1.6, 0., 1.);
+  burnt = mix(vec3(dot(burnt, L)) * .8, burnt * 1.5, ember * clamp(glow * 1.4 + heat, 0., 1.));
+  c = mix(c, burnt, clamp(soot * 1.15, 0., .9));
   /* Firelight rakes over the grain and glows in the joints. */
   vec2 k = vec2(4., 0.);
   vec2 to = vec2(texture(uLight, (p + k.xy) / SIZE).r - texture(uLight, (p - k.xy) / SIZE).r, texture(uLight, (p + k.yx) / SIZE).r - texture(uLight, (p - k.yx) / SIZE).r);
-  c += vec3(1.,.50,.16) * clamp(-dot(lean, to) * 5., 0., .5) * glow;
-  c += vec3(1.,.36,.10) * (1. - b.x) * glow * .30;
-  /* Along the tops. */
-  float top = smoothstep(.45, .8, gd.y), n = noise(vec2(p.x * .55, 3.)) * .65 + noise(vec2(p.x * 1.6, 9.)) * .35;
-  if (uWall == 1) {
-    float t = 1.1 + 2.6 * n;
-    c = mix(c, mix(vec3(.62,.80,.98), vec3(.96,.99,1.), smoothstep(t, 0., d)), top * (1. - smoothstep(t - .35, t, d)));
-  } else if (uWall == 2) {
-    float t = .7 + 2.9 * n * n;
-    c = mix(c, mix(vec3(.16,.42,.16), vec3(.52,.84,.30), smoothstep(t, 0., d) * (.6 + .5 * noise(p * 1.8))), top * (1. - smoothstep(t - .3, t, d)));
-  } else if (uWall == 3) {
-    c = mix(c, vec3(1.,.78,.30) * (1.12 - .32 * d) + .35 * smoothstep(.93, 1., sin(p.x * .35 - uTime * 1.5)), top * (1. - smoothstep(1.35, 1.6, d)));
-  } else if (uWall == 4) {
-    c = mix(c, vec3(.55,.30,.18) * (1.25 - .3 * d), top * (1. - smoothstep(1.2 + n, 1.6 + n, d)) * .8);
-  } else {
-    vec3 lip = uWall == 0 ? vec3(.80,.74,1.) : vec3(.72,.76,1.06);
-    float seam = smoothstep(.0, .35, abs(mod(p.x, 10.) - 5.) * -1. + 4.95);
-    c = mix(c, lip * (.98 - .18 * d) * mix(.6, 1., seam), top * (1. - smoothstep(1.7, 1.95, d)) * .72);
-    c *= 1. - .35 * top * smoothstep(1.7, 2.0, d) * (1. - smoothstep(2.0, 3.6, d));
+  c += vec3(1.,.50,.16) * clamp(-dot(lean, to) * 6., 0., .5) * glow;
+  c += vec3(1.,.36,.10) * (1. - smoothstep(.06, .22, lum)) * glow * .22;
+  /* The ledge along the top. */
+  if (down < uBuild.z) {
+    vec2 uv = vec2(p.x / uBuild.y, clamp((down + uBuild.w) / uBuild.z, 0., .995));
+    vec4 t = textureGrad(uEdge, uv, vec2(uPer / uBuild.y, 0.), vec2(0., uPer / uBuild.z));
+    t.rgb *= mix(1.12, .8, down / uBuild.z);
+    t.rgb = mix(t.rgb, t.a * vec3(.10,.07,.09), clamp(soot * .8, 0., .7));
+    c = t.rgb + c * (1. - t.a) * (1. - .35 * smoothstep(uBuild.z, uBuild.z * .4, down));
   }
   return c;
 }
@@ -154,14 +104,11 @@ vec4 paint(int m, vec2 p, vec4 cell, float A, float f, float d, vec2 gd, float h
       c = vec3(.60, .66, .80) * (.55 + 1.5 * dot(c, vec3(.33)));
       c += vec3(.20,.21,.24) * up * rim; c *= 1. - .5 * down * rim;
     } else {
-      c = wall(p, d, gd, glow);
-      c += uTint * vec3(.13, .14, .20) * max(wide, 0.) * (1. - smoothstep(.6, 3.2, d));
-      c += uTint * vec3(.26, .28, .38) * up * rim;
+      c = wall(p, d, cell.b * 255. + fract(p.y) + max(floor(p.y) - SIZE.y + 1., 0.), glow, heat);
+      c += vec3(.10, .11, .15) * max(wide, 0.) * (1. - smoothstep(.4, 2.2, d));
+      c += vec3(.20, .21, .27) * up * rim;
       c *= 1. - .5 * max(-wide, 0.) * (1. - smoothstep(.4, 5., d));
-      c *= 1. - .45 * (1. - up) * rim;
-      /* Soot stays where a fire or a blast has been. */
-      float soot = texture(uLight, p / SIZE).a * (.55 + .7 * noise(p * .35));
-      c = mix(c, vec3(.05,.035,.05), clamp(soot * (1. - smoothstep(3., 11., d)), 0., .82));
+      c *= 1. - .55 * (1. - up) * rim;
     }
   } else if (m == IRON || m == VAULT || m == SCRAP) {
     c = mats(p, vec2(0,1), m == SCRAP ? 9. : 26.) * (m == VAULT ? .82 : 1.02);
@@ -233,13 +180,12 @@ vec4 liquid(vec2 p, vec4 k, float aa, float d, float glow, float heat){
   vec3 c; float al;
   if (oil) {
     /* Slow folds, like syrup turning over. */
-    vec2 q = p * .085 + vec2(0., uTime * .05);
-    q += 1.6 * vec2(noise(q * 1.7 + uTime * .11), noise(q * 1.7 + vec2(7.3, -uTime * .13)));
-    float f = noise(q * 2.3);
-    float fold = 1. - abs(2. * f - 1.);
-    c = mix(vec3(.44,.17,.035), vec3(.88,.47,.06), smoothstep(.15, .95, f) * mix(1., .55, smoothstep(2., 13., d)));
+    vec2 q = p + 3.2 * vec2(noise(p * .09 + uTime * .22), noise(p * .09 + vec2(7.3, -uTime * .19))) + vec2(uTime * .5, 0.);
+    float f = smoothstep(.16, .72, flow(q, 46.).g);
+    float fold = f;
+    c = mix(vec3(.44,.17,.035), vec3(.88,.47,.06), f * mix(1., .6, smoothstep(2., 13., d)));
     c = mix(c, vec3(.27,.10,.03), smoothstep(3., 15., d) * .55);
-    c += vec3(.55,.34,.08) * pow(fold, 7.) * .5;
+    c += vec3(.75,.50,.16) * pow(fold, 4.) * .42;
     c = mix(c, vec3(.36,.14,.03), slope * (1. - up) * .55);
     c += vec3(1.,.84,.46) * slope * up * .55;
     float shine = smoothstep(.60, .92, slope * up) * smoothstep(.35, .75, noise(vec2(p.x * .22 - uTime * .25, p.y * .1)));
@@ -247,11 +193,10 @@ vec4 liquid(vec2 p, vec4 k, float aa, float d, float glow, float heat){
     c += vec3(1.,.40,.06) * k.a * .7;
     al = mix(.90, .985, in_);
   } else {
-    vec2 q = p * .15 + vec2(uTime * .10, -uTime * .07);
-    float a1 = noise(q * 1.6 + vec2(uTime * .35, 0.)), a2 = noise(q * 1.6 + vec2(3.7, -uTime * .31));
-    float web = pow(1. - abs(a1 - a2), 9.);
+    vec2 q = p + 1.4 * vec2(noise(p * .2 + uTime * .5), noise(p * .2 + 5. - uTime * .4));
+    float web = min(flow(q + vec2(uTime * 2.2, uTime), 38.).r, flow(vec2(q.y, -q.x) * .83 - vec2(uTime * 1.7, 9.), 38.).r) * 2.6;
     c = mix(vec3(.16,.60,.98), vec3(.04,.24,.66), smoothstep(0., 13., d));
-    c += vec3(.35,.62,.62) * web * .34 * (1. - smoothstep(4., 14., d) * .6);
+    c += vec3(.42,.72,.72) * min(web, 1.1) * .62 * (1. - smoothstep(4., 14., d) * .6);
     c += vec3(.62,.80,.82) * slope * up * .8;
     c = mix(c, vec3(.03,.20,.56), slope * (1. - up) * .4);
     float bub = noise(p * .42 + vec2(0., -uTime * 3.)) * .6 + noise(p * .95 + vec2(uTime, -uTime * 4.)) * .4;
@@ -318,7 +263,8 @@ void main(){
   /* Gas: marsh green, curling, brighter where it thins out. */
   float ga = dye.a;
   if (ga > .015) {
-    float n = noise(p * .20 + vec2(uTime * .22, uTime * .35)) * .6 + noise(p * .47 - vec2(uTime * .3, -uTime * .1)) * .4;
+    vec2 q = p + 5. * vec2(noise(p * .06 + uTime * .2), noise(p * .06 + 4. - uTime * .17));
+    float n = clamp(.18 + 1.5 * flow(q + vec2(uTime * 1.6, uTime * 3.), 62.).b + 1.1 * flow(vec2(-q.x, q.y) * 1.7 + vec2(uTime, uTime * 2.), 62.).b, 0., 1.);
     float t = smoothstep(.03, .62, ga * (.55 + .9 * n));
     vec3 c = mix(vec3(.72,1.,.42), vec3(.16,.62,.36), smoothstep(.10, .85, ga));
     c += vec3(.35,.40,.12) * smoothstep(.62, .80, n) * (1. - ga * .5);
@@ -369,14 +315,14 @@ void main(){
 }`;
 
 const SVERT = `#version 300 es
-in vec2 pos; in vec2 uv; in vec4 tint; out vec2 vUv; out vec4 vT;
+in vec2 pos; in vec2 uv; in vec4 tint; in float add; out vec2 vUv; out vec4 vT; out float vA;
 uniform vec4 uMap;
-void main(){ vUv = uv; vT = tint; gl_Position = vec4(pos * uMap.xy + uMap.zw, 0., 1.); }`;
+void main(){ vUv = uv; vT = tint; vA = add; gl_Position = vec4(pos * uMap.xy + uMap.zw, 0., 1.); }`;
 const SFRAG = `#version 300 es
 precision mediump float;
-in vec2 vUv; in vec4 vT; uniform sampler2D uSheet; out vec4 o;
+in vec2 vUv; in vec4 vT; in float vA; uniform sampler2D uSheet; out vec4 o;
 void main(){ vec4 c = texture(uSheet, vUv); float hot = max(vT.r - 1., 0.);
-  o = vec4(c.rgb * min(vT.rgb, vec3(1.)) + vec3(1.,.55,.2) * hot * c.a, c.a) * vT.a; }`;
+  o = vec4(c.rgb * min(vT.rgb, vec3(1.)) + vec3(1.,.55,.2) * hot * c.a, c.a * (1. - vA)) * vT.a; }`;
 
 let gl = null;
 let cv = null;
@@ -398,8 +344,10 @@ let la = new Float32Array(LW * LH * 3);
 let lb = new Float32Array(LW * LH * 3);
 
 const MAXQ = 3600;
-const verts = new Float32Array(MAXQ * 6 * 8);
+const STRIDE = 9;                              // place 2, spot on the sheet 2, colour 4, how much it only adds light 1
+const verts = new Float32Array(MAXQ * 6 * STRIDE);
 let nq = 0;
+let runs = [];                                 // which sheet, from which picture on
 
 function program(vs, fs) {
   const p = gl.createProgram();
@@ -425,10 +373,23 @@ function texture(unit, filter, wrap) {
   return t;
 }
 
+/** A picture that repeats, colours already weighed by how solid they are. */
+function tiled(name, unit = 9, wrap = gl.REPEAT) {
+  const t = texture(unit, gl.LINEAR_MIPMAP_LINEAR, wrap);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pics[name] || name);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  return t;
+}
+
+const built = {};                              // the walls of a place go to the chip when it is first seen
+const place = (id) => built[id] || (built[id] = { wall: tiled(`wall-${id}`), edge: tiled(`edge-${PLACES[id].edge}`) });
+
 function start() {
   world = program(VERT, WORLD);
   sprite = program(SVERT, SFRAG);
-  for (const n of ['uGrid', 'uField', 'uLight', 'uRock', 'uMats', 'uMats2', 'uOrg', 'uRes', 'uPer', 'uTime', 'uTint', 'uDye', 'uSkin', 'uFluid', 'uWall']) U[n] = gl.getUniformLocation(world, n);
+  for (const n of ['uGrid', 'uField', 'uLight', 'uRock', 'uMats', 'uMats2', 'uOrg', 'uRes', 'uPer', 'uTime', 'uTint', 'uDye', 'uSkin', 'uFluid', 'uBuild', 'uWallTex', 'uEdge', 'uFlow', 'uScorch']) U[n] = gl.getUniformLocation(world, n);
   U.uMap = gl.getUniformLocation(sprite, 'uMap');
   U.uSheet = gl.getUniformLocation(sprite, 'uSheet');
   quad = gl.createBuffer();
@@ -444,6 +405,9 @@ function start() {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   tex.light = texture(2, gl.LINEAR, gl.CLAMP_TO_EDGE);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, LW, LH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  for (const k of Object.keys(built)) delete built[k];
+  tex.flow = tiled('flow');
+  tex.scorch = tiled('wall-scorch');
   for (const [unit, name] of [[3, 'rock'], [4, 'mats'], [6, 'mats2']]) {
     tex[name] = texture(unit, gl.LINEAR_MIPMAP_LINEAR, name === 'rock' ? gl.REPEAT : gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pics[name]);
@@ -459,15 +423,15 @@ function start() {
       const i = pics[n];
       if (x + i.width + 8 > sheet.width) { x = 8; y += row + 12; row = 0; }
       g.drawImage(i, x, y);
-      where[n] = { u0: x / 2048, v0: y / 2048, u1: (x + i.width) / 2048, v1: (y + i.height) / 2048, w: i.width, h: i.height };
+      where[n] = { on: 0, u0: x / 2048, v0: y / 2048, u1: (x + i.width) / 2048, v1: (y + i.height) / 2048, w: i.width, h: i.height };
       x += i.width + 12; row = Math.max(row, i.height);
     }
+    if (y + row > sheet.height) throw new Error('The pictures do not fit on their sheet.');
+    const { width: fw, height: fh } = pics.fx;
+    for (const [n, [fx, fy, w, h]] of Object.entries(FX)) where[n] = { on: 1, u0: fx / fw, v0: fy / fh, u1: (fx + w) / fw, v1: (fy + h) / fh, w, h };
   }
-  tex.sheet = texture(5, gl.LINEAR_MIPMAP_LINEAR, gl.CLAMP_TO_EDGE);
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sheet);
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-  gl.generateMipmap(gl.TEXTURE_2D);
+  tex.sheet = tiled(sheet, 5, gl.CLAMP_TO_EDGE);
+  tex.fx = tiled('fx', 5, gl.CLAMP_TO_EDGE);
   air = createFluid(gl, program, VERT, quad);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -487,17 +451,18 @@ export function setup(canvas) {
 
 export const sizeOf = (name) => where[name];
 
-/** Queue a picture, in cells, centred on (x, y). r above 1 makes it glow hot. */
-export function put(name, x, y, w, h, rot = 0, r = 1, g = 1, b = 1, a = 1) {
+/** Queue a picture, in cells, centred on (x, y). r above 1 makes it glow hot. add: 1 for light, 0 for things. */
+export function put(name, x, y, w, h, rot = 0, r = 1, g = 1, b = 1, a = 1, add = 0) {
   if (nq >= MAXQ) return;
   const s = where[name];
   const c = Math.cos(rot); const n = Math.sin(rot);
-  let o = nq++ * 48;
+  if (!runs.length || runs[runs.length - 1][0] !== s.on) runs.push([s.on, nq]);
+  let o = nq++ * 6 * STRIDE;
   for (const [i, j] of CORNERS) {
     const px = (i - 0.5) * w; const py = (j - 0.5) * h;
     verts[o++] = x + px * c - py * n; verts[o++] = y + px * n + py * c;
     verts[o++] = i ? s.u1 : s.u0; verts[o++] = j ? s.v1 : s.v0;
-    verts[o++] = r; verts[o++] = g; verts[o++] = b; verts[o++] = a;
+    verts[o++] = r; verts[o++] = g; verts[o++] = b; verts[o++] = a; verts[o++] = add;
   }
 }
 const CORNERS = [[0, 0], [1, 0], [0, 1], [0, 1], [1, 0], [1, 1]];
@@ -506,16 +471,20 @@ function flush(map) {
   if (!nq) return;
   gl.useProgram(sprite);
   gl.bindBuffer(gl.ARRAY_BUFFER, sbuf);
-  gl.bufferSubData(gl.ARRAY_BUFFER, 0, verts.subarray(0, nq * 48));
-  [['pos', 2, 0], ['uv', 2, 8], ['tint', 4, 16]].forEach(([n, size, off]) => {
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, verts.subarray(0, nq * 6 * STRIDE));
+  [['pos', 2, 0], ['uv', 2, 8], ['tint', 4, 16], ['add', 1, 32]].forEach(([n, size, off]) => {
     const l = gl.getAttribLocation(sprite, n);
     gl.enableVertexAttribArray(l);
-    gl.vertexAttribPointer(l, size, gl.FLOAT, false, 32, off);
+    gl.vertexAttribPointer(l, size, gl.FLOAT, false, STRIDE * 4, off);
   });
   gl.uniform1i(U.uSheet, 5);
   gl.uniform4f(U.uMap, ...map);
-  gl.drawArrays(gl.TRIANGLES, 0, nq * 6);
-  nq = 0;
+  gl.activeTexture(gl.TEXTURE5);
+  runs.forEach(([on, from], k) => {
+    gl.bindTexture(gl.TEXTURE_2D, on ? tex.fx : tex.sheet);
+    gl.drawArrays(gl.TRIANGLES, from * 6, ((k + 1 < runs.length ? runs[k + 1][1] : nq) - from) * 6);
+  });
+  nq = 0; runs = [];
 }
 
 export function calm() { heat.fill(0); smoke.fill(0); steam.fill(0); soot.fill(0); bursts.length = 0; if (air) air.calm(); }
@@ -544,6 +513,8 @@ export function burst(x, y, r) {
   }
 }
 
+/** What burns right now, for whoever draws flames on it: cell numbers. */
+export const burning = { at: new Int32Array(W * H), n: 0 };
 let weights = {};                              // where each weight is: [x0, y0, x1, y1]
 
 /** Turns the cells into the four pictures the shader reads. */
@@ -551,14 +522,16 @@ function prepare(s, dt) {
   const { mat, aux, shade, own } = s;
   const n = W * H;
   weights = {};
+  burning.n = 0;
   const cool = Math.exp(-dt * 9);
   const thin = Math.exp(-dt * 1.5);
   const up = Math.min(0.9, dt * 26);
   for (let i = 0; i < n; i++) {
     const m = mat[i];
     const o = i * 4;
-    const burning = aux[i] && (m === OIL || m === WOOD || m === FUSE || m === POWDER || m === SALT);
-    grid[o] = m; grid[o + 1] = m === FIRE ? Math.min(255, aux[i] * 17) : burning || (m === COPPER && aux[i]) || (m === PLATE && s.plates[aux[i]].on) ? 255 : 0; grid[o + 2] = shade[i];
+    const lit = aux[i] > 0 && (m === OIL || m === WOOD || m === FUSE || m === POWDER || m === SALT);
+    grid[o] = m; grid[o + 1] = m === FIRE ? Math.min(255, aux[i] * 17) : lit || (m === COPPER && aux[i]) || (m === PLATE && s.plates[aux[i]].on) ? 255 : 0; grid[o + 2] = m === STONE ? (i < W ? 200 : mat[i - W] === STONE && !own[i - W] ? Math.min(200, grid[o - W * 4 + 2] + 1) : 0) : shade[i];
+    if (lit || m === FIRE) burning.at[burning.n++] = i;
     grid[o + 3] = own[i] === 0 || own[i] === 255 ? 0 : 100;
     if (m === HEAVY && own[i]) {
       const b = weights[own[i]] || (weights[own[i]] = [W, H, 0, 0]);
@@ -566,7 +539,7 @@ function prepare(s, dt) {
       if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y;
     }
     let h = heat[i] * cool;
-    if (m === FIRE) h = Math.max(h, 0.62 + aux[i] * 0.035); else if (burning) h = Math.max(h, m === OIL ? 0.62 : 0.72);
+    if (m === FIRE) h = Math.max(h, 0.62 + aux[i] * 0.035); else if (lit) h = Math.max(h, m === OIL ? 0.62 : 0.72);
     heat[i] = h > 1.2 ? 1.2 : h;
     const below = i + W < n ? i + W : i;
     let v = (smoke[i] + (smoke[below] - smoke[i]) * up) * thin;
@@ -667,7 +640,7 @@ function upload(unit, t, w, h, data) {
  * cam: { x, y } the cell at the top left of the screen, per = cells per canvas
  * pixel. behind() and front() queue sprites with put().
  */
-export function draw(s, { cam, per, time, dt, flow, tint, wall, behind, front }) {
+export function draw(s, { cam, per, time, dt, flow, wall, behind, front }) {
   if (!gl || gl.isContextLost()) return;
   prepare(s, dt);
   upload(0, tex.grid, W, H, grid);
@@ -680,7 +653,7 @@ export function draw(s, { cam, per, time, dt, flow, tint, wall, behind, front })
   const sx = 2 / (cv.width * per);
   const sy = 2 / (cv.height * per);
   const map = [sx, -sy, -1 - cam.x * sx, 1 + cam.y * sy];
-  nq = 0;
+  nq = 0; runs = [];
   behind();
   flush(map);
   gl.useProgram(world);
@@ -693,7 +666,13 @@ export function draw(s, { cam, per, time, dt, flow, tint, wall, behind, front })
   gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, air.dye || tex.field); gl.uniform1i(U.uDye, 7);
   gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, air.skin); gl.uniform1i(U.uSkin, 8);
   gl.uniform1f(U.uFluid, air.on ? 1 : 0);
-  gl.uniform1i(U.uWall, wall);
+  const here = place(wall);
+  const { size, high, skip, tint } = PLACES[wall];
+  const strip = pics[`edge-${PLACES[wall].edge}`];
+  [['uWallTex', here.wall], ['uEdge', here.edge], ['uFlow', tex.flow], ['uScorch', tex.scorch]].forEach(([n, t], k) => {
+    gl.activeTexture(gl.TEXTURE9 + k); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(U[n], 9 + k);
+  });
+  gl.uniform4f(U.uBuild, size, (high * strip.width) / strip.height, high, skip);
   gl.uniform2f(U.uOrg, cam.x, cam.y);
   gl.uniform2f(U.uRes, cv.width, cv.height);
   gl.uniform1f(U.uPer, per);
