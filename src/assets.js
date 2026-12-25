@@ -3,9 +3,9 @@
 // refresh renews them too.
 
 import { STAMP } from './sfx-map.js';
+import { PARTS } from './wardrobe.js';
 
-/** Who can be played. dyes: his colour can be changed. Pictures are named '<id>-<pose>'. */
-export const HEROES = [{ id: 'flick', name: 'Flick', dyes: true }];
+/** Flick's poses, each a picture 'flick-<pose>'. */
 export const POSES = ['idle', 'lit', 'win', 'lost', 'aim', 'throw', 'point', 'worry', 'idea', 'blow'];
 
 export const SPRITES = [
@@ -33,7 +33,7 @@ export const PAGES = ['logo', 'star', 'bar', 'gem', 'bg-bank', 'bg-ice', 'bg-lab
 
 export const urlOf = (name) => new URL(`../assets/${name}.webp`, import.meta.url).href;
 export const SOUNDS = new URL(`../assets/sfx.mp3?v=${STAMP}`, import.meta.url).href;
-export const ALL = [...[...SPRITES, ...TEXTURES, ...PAGES].map(urlOf), SOUNDS];
+export const ALL = [...[...SPRITES, ...TEXTURES, ...PAGES, ...PARTS.map((p) => `w-${p.id}`)].map(urlOf), SOUNDS];
 
 export const pics = {};
 

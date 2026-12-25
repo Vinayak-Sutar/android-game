@@ -391,10 +391,13 @@ function pack() {
   let x = 8; let y = 8; let row = 0;
   for (const n of SPRITES) {
     const i = pics[n];
-    if (x + i.width + 8 > sheet.width) { x = 8; y += row + 12; row = 0; }
-    g.drawImage(i, x, y);
-    where[n] = { on: 0, u0: x / 2048, v0: y / 2048, u1: (x + i.width) / 2048, v1: (y + i.height) / 2048, w: i.width, h: i.height };
-    x += i.width + 12; row = Math.max(row, i.height);
+    // Dressed up he takes more room, so he goes on a little smaller. side: what the parts added.
+    const s = i.side === undefined ? 1 : 0.7;
+    const w = Math.round(i.width * s); const h = Math.round(i.height * s);
+    if (x + w + 8 > sheet.width) { x = 8; y += row + 12; row = 0; }
+    g.drawImage(i, x, y, w, h);
+    where[n] = { on: 0, u0: x / 2048, v0: y / 2048, u1: (x + w) / 2048, v1: (y + h) / 2048, w: i.width, h: i.height, side: i.side || 0 };
+    x += w + 12; row = Math.max(row, h);
   }
   if (y + row > sheet.height) throw new Error('The pictures do not fit on their sheet.');
   const { width: fw, height: fh } = pics.fx;

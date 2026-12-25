@@ -3,7 +3,8 @@
 import { LEVELS } from './levels.js';
 import { createSim, step, fork, addPiece, pourStep, failReason, dropLive, tapGadget, fling, W, H } from './sim.js';
 import { PIECES, POWDER } from './materials.js';
-import { loadAll, urlOf, HEROES } from './assets.js';
+import { loadAll, urlOf } from './assets.js';
+import { PARTS, SLOTS } from './wardrobe.js';
 import { wear, DYES } from './looks.js';
 import * as view from './view.js';
 import { setupInput } from './input.js';
@@ -19,13 +20,14 @@ const UNLOCK_ALL = true;    // for testing: every level is open. Set to false be
 // --- saved progress ------------------------------------------------------------
 
 // tries: lit per level, to see where testers get stuck. hints: pieces shown.
-const save = { stars: {}, open: 1, muted: false, tries: {}, hints: {}, look: { who: 'flick', dye: 'red', name: '' } };
+const save = { stars: {}, open: 1, muted: false, tries: {}, hints: {}, look: { name: '', dye: 'red', on: {} } };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE) || '{}')); } catch { /* start fresh */ }
 // Levels are saved under their key. `open` counts places in the order, which
 // changed when Flick's levels were mixed in: go on at the first one not won.
 if (!save.mixed) { save.open = LEVELS.find((l) => !save.stars[l.key])?.id ?? LEVELS.length; save.mixed = 1; }
+save.look.on ||= {};
 /** What the player calls him. */
-const called = () => save.look.name || HEROES[0].name;
+const called = () => save.look.name || 'Flick';
 function keep() { try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch { /* private mode */ } }
 setMuted(save.muted);
 
@@ -367,18 +369,42 @@ function title() { mode = 'title'; paused = false; room('bank'); show('title'); 
 
 // --- his name and looks ----------------------------------------------------------------
 
+const TABS = [...SLOTS.filter((t) => PARTS.some((p) => p.slot === t.id)), { id: 'dye', name: 'Colour' }];
+let tab = TABS[0].id;
+
 function showName() {
   document.querySelector('#who span').textContent = called();
   $('who').classList.toggle('long', called().length > 8);
 }
 
-function showLook() {
-  showName();
-  $('called').value = save.look.name;
-  for (const b of $('dyes').children) b.setAttribute('aria-pressed', b.dataset.dye === save.look.dye);
-  for (const b of $('heroes').children) b.setAttribute('aria-pressed', b.dataset.who === save.look.who);
-  const dyes = !!HEROES.find((h) => h.id === save.look.who)?.dyes;
-  $('dyes').hidden = $('dyename').hidden = !dyes;
+const NOTHING = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/></svg>';
+
+/** What there is to choose from in the open tab. */
+function showPicks() {
+  for (const b of $('tabs').children) b.setAttribute('aria-pressed', b.dataset.tab === tab);
+  const dye = tab === 'dye';
+  $('picks').className = dye ? 'dyes' : '';
+  const all = dye ? DYES : [{ id: '', name: 'Nothing' }, ...PARTS.filter((p) => p.slot === tab)];
+  $('picks').replaceChildren(...all.map((p) => {
+    const b = document.createElement('button');
+    b.className = dye ? 'dye' : 'pick';
+    b.dataset.pick = p.id;
+    b.setAttribute('aria-label', p.name);
+    if (dye) b.style.setProperty('--c', p.show);
+    else b.innerHTML = p.id ? `<img src="${urlOf(`w-${p.id}`)}" alt="">` : NOTHING;
+    b.onclick = () => {
+      wake(); sfx.pick();
+      if (dye) change({ dye: p.id }, 'lit'); else change({ on: { ...save.look.on, [p.slot || tab]: p.id } }, 'win');
+    };
+    return b;
+  }));
+  $('picks').scrollTop = 0;
+  markPicks();
+}
+
+function markPicks() {
+  const now = tab === 'dye' ? save.look.dye : save.look.on[tab] || '';
+  for (const b of $('picks').children) b.setAttribute('aria-pressed', b.dataset.pick === now);
 }
 
 /** In front of the mirror: the next pose, or the one asked for. */
@@ -386,25 +412,35 @@ function pose(name) {
   const all = [...$('mirror').children];
   const at = all.findIndex((i) => i.classList.contains('on'));
   const to = name ? all.find((i) => i.dataset.pose === name) : all[(at + 1) % all.length];
-  for (const i of all) i.classList.toggle('on', i === to);
+  for (const i of all) i.classList.remove('on');
+  void to.offsetWidth;                           // the same pose hops again
+  to.classList.add('on');
 }
 
-async function change(look) {
+async function change(look, then) {
   Object.assign(save.look, look);
   keep();
-  showLook();
-  if (await wear(save.look)) pose('lit');
+  markPicks();
+  if (await wear(save.look)) pose(then);
 }
 
-$('dyes').replaceChildren(...DYES.map((d) => {
+/** Anything goes. */
+function surprise() {
+  const any = (list) => list[Math.floor(Math.random() * list.length)];
+  const on = {};
+  for (const t of SLOTS) if (Math.random() < 0.7) on[t.id] = any(PARTS.filter((p) => p.slot === t.id))?.id || '';
+  change({ on, dye: any(DYES).id }, 'win');
+}
+
+$('tabs').hidden = TABS.length < 2;
+$('tabs').replaceChildren(...TABS.map((t) => {
   const b = document.createElement('button');
-  b.className = 'dye';
-  b.dataset.dye = d.id;
-  b.style.setProperty('--c', d.show);
-  b.setAttribute('aria-label', d.name);
-  b.onclick = () => { wake(); sfx.tap(); change({ dye: d.id }); };
+  b.dataset.tab = t.id;
+  b.textContent = t.name;
+  b.onclick = () => { wake(); sfx.tap(); tab = t.id; showPicks(); };
   return b;
 }));
+$('called').value = save.look.name;
 $('called').addEventListener('input', () => {
   save.look.name = $('called').value.replace(/\s+/g, ' ').trim().slice(0, 12);
   keep();
@@ -413,7 +449,7 @@ $('called').addEventListener('input', () => {
 $('called').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') $('called').blur(); });
 // The keyboard pushes the page up on iPhones and does not always put it back.
 $('called').addEventListener('blur', () => { $('called').value = save.look.name; window.scrollTo(0, 0); });
-showLook();
+showName();
 
 // --- hints ---------------------------------------------------------------------------
 // The first is a nudge in words, and free. After that each video shows one more
@@ -470,8 +506,9 @@ const acts = {
   play() { goFull(); load(save.open); },
   levels: levelList,
   title,
-  looks() { mode = 'title'; showLook(); pose('idle'); show('looks'); },
+  looks() { mode = 'title'; showPicks(); pose('idle'); show('looks'); },
   pose: () => pose(),
+  surprise,
   resume() { paused = false; show(null); },
   /** Everything back in the tray. Retry leaves the pieces where they are. */
   reset() { input.drop(); game.pieces = []; paused = false; again(); },
@@ -662,7 +699,7 @@ showSound();
 title();
 playScene();
 loadAll((n, all) => { $('load').firstElementChild.style.width = `${(100 * n) / all}%`; }).then(() => {
-  return save.look.dye === 'red' && save.look.who === 'flick' ? null : wear(save.look);
+  return wear(save.look);
 }).then(() => {
   if (!view.setup()) throw new Error('This browser cannot draw the game (no WebGL 2).');
   document.body.classList.add('ready');

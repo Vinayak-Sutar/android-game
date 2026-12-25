@@ -142,7 +142,7 @@ function drawFlick(s, mood, time, aim, idea) {
   const p = gl.sizeOf(name);
   const h = p.h * TALL * (1 + squash);
   const w = p.w * TALL * (1 - squash);
-  const off = (0.5 - (STANCE[name] ?? 0.5)) * w * dir;
+  const off = (0.5 - (STANCE[name] ?? 0.5)) * (p.w - 2 * p.side) * TALL * (1 - squash) * dir;
   gl.put(name, f.x + x + off, f.y + y - h / 2 + 0.4, w * dir, h, rot);
 }
 
@@ -339,9 +339,10 @@ function drawAim(s, a, time) {
 function drawLeft(s, mood) {
   if (!s.level.sparks || mood === 'won') return;
   const f = feet(s.level);
+  const over = Math.min(f.y - 4, Math.max(25, gl.sizeOf('flick-idle').h * TALL + 4.5));     // clear of his hat
   for (let k = 0; k < s.level.sparks; k++) {
     const x = f.x + (k - (s.level.sparks - 1) / 2) * 5;
-    const y = f.y - 25;
+    const y = f.y - over;
     const lit = k < s.sparks;
     ctx.beginPath();
     ctx.moveTo(x, y - 3); ctx.quadraticCurveTo(x + 2.6, y, x, y + 2); ctx.quadraticCurveTo(x - 2.6, y, x, y - 3);

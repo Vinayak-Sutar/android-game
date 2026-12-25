@@ -55,12 +55,12 @@
   #name{flex:1;min-width:0;text-align:center;font-size:clamp(14px,4.5vw,18px);font-weight:900;white-space:nowrap;text-shadow:0 2px 0 rgba(10,4,30,.7),0 0 12px rgba(10,4,30,.7)}
   #name b{display:inline-grid;place-items:center;min-width:28px;height:28px;margin-right:6px;padding:0 6px;border-radius:9px;background:var(--gold);color:#5a2503;text-shadow:none;font-size:16px;box-shadow:0 3px 0 var(--gold-lip)}
   #say{position:fixed;left:0;right:0;top:calc(62px + var(--safe-t));margin:auto;max-width:460px;padding:0 12px;display:flex;align-items:center;gap:10px;pointer-events:none}
-  #face{flex:none;width:44px;height:44px;border-radius:50%;background:#ffe9c4 var(--flick-idle,url(./assets/flick-idle.webp)) 50% 3px/42px auto no-repeat;box-shadow:0 0 0 3px #fff,0 4px 0 2px rgba(20,10,50,.4)}
+  #face{flex:none;width:44px;height:44px;border-radius:50%;background:#ffe9c4 var(--face-idle) center/cover;box-shadow:0 0 0 3px #fff,0 4px 0 2px rgba(20,10,50,.4)}
   #tip{position:relative;flex:1;min-height:48px;padding:6px 13px;border-radius:16px;background:#fffaf0;color:#3a2551;font-size:14.5px;line-height:1.2;font-weight:700;display:flex;align-items:center;gap:10px;box-shadow:0 4px 0 rgba(20,10,50,.4)}
   #tip::before{content:"";position:absolute;left:-7px;top:50%;margin-top:-7px;border:7px solid transparent;border-left:0;border-right-color:#fffaf0}
-  #say.bad #face{background-image:var(--flick-lost,url(./assets/flick-lost.webp))}
-  #say.idea #face{background:#ffe9c4 var(--flick-idea,url(./assets/flick-idea.webp)) -23px -5px/71px auto no-repeat}
-  #say.blow #face{background:#ffe9c4 var(--flick-blow,url(./assets/flick-blow.webp)) -5px 3px/72px auto no-repeat}
+  #say.bad #face{background-image:var(--face-lost)}
+  #say.idea #face{background-image:var(--face-idea)}
+  #say.blow #face{background-image:var(--face-blow)}
   #say.bad #tip{background:#ffe0dc;color:#7a1626}
   #say.bad #tip::before{border-right-color:#ffe0dc}
   #ask{pointer-events:auto}
@@ -134,7 +134,7 @@
   #scene .v{right:0;bottom:0;width:80%}
   #scene .v.o,#scene .v.h,#scene .d{opacity:0}
   #scene .d{right:12%;bottom:12%;width:56%}
-  #scene .f{left:0;bottom:-3%;height:62%;opacity:0;transform-origin:50% 100%}
+  #scene .f{left:0;bottom:-3%;height:calc(62% * var(--tall,1));margin-left:calc(var(--side,0) * -62%);opacity:0;transform-origin:50% 100%}
   #scene .c{left:58%;bottom:36%;width:13%;opacity:0}
   #scene[data-s=idle] .f0,#scene[data-s=lit] .f1,#scene[data-s=boom] .f2,#scene[data-s=calm] .f2{opacity:1}
   #scene[data-s=idle] .f0{animation:breathe 1s ease-in-out infinite alternate}
@@ -159,29 +159,36 @@
 
   #title .pair{width:min(100%,300px)}
   #who{display:flex;align-items:center;justify-content:center;gap:7px;min-width:0}
-  #who i{flex:none;width:30px;height:30px;border-radius:50%;background:#ffe9c4 var(--flick-idle,url(./assets/flick-idle.webp)) 50% 2px/28px auto no-repeat;box-shadow:0 0 0 2px #fff}
+  #who i{flex:none;width:30px;height:30px;border-radius:50%;background:#ffe9c4 var(--face-idle) center/cover;box-shadow:0 0 0 2px #fff}
   #who.long{font-size:13.5px;gap:5px}
   #who span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
   /* Name and looks. */
-  #looks{justify-content:space-between;gap:10px;padding:calc(10px + var(--safe-t)) 12px calc(14px + var(--safe-b));background:radial-gradient(80% 40% at 50% 34%,rgba(255,190,90,.30),transparent),linear-gradient(180deg,rgba(23,17,48,.35),rgba(23,17,48,.9) 70%)}
+  #looks{justify-content:space-between;gap:8px;padding:calc(10px + var(--safe-t)) 12px calc(12px + var(--safe-b));background:radial-gradient(80% 40% at 50% 34%,rgba(255,190,90,.30),transparent),linear-gradient(180deg,rgba(23,17,48,.35),rgba(23,17,48,.9) 70%)}
+  #looks [hidden]{display:none}
   #looks header{width:100%;max-width:480px;display:flex;align-items:center;gap:10px}
-  #looks header h2{flex:1;font-size:24px;font-weight:900}
-  #mirror{position:relative;flex:1;min-height:120px;width:min(100%,360px);padding:0;background:none}
-  #mirror::before{content:"";position:absolute;left:24%;right:24%;bottom:0;height:22px;border-radius:50%;background:radial-gradient(closest-side,rgba(6,2,20,.7),transparent)}
-  #mirror img{position:absolute;left:0;right:0;bottom:8px;margin:auto;height:min(76%,300px);opacity:0;transform-origin:50% 100%}
-  #mirror img[data-pose=lit],#mirror img[data-pose=throw]{height:min(94%,372px)}
-  #mirror img.on{opacity:1;animation:hop .34s cubic-bezier(.2,1.8,.5,1)}
-  #looks .panel{width:min(100%,400px);padding:16px 18px 18px;gap:10px}
-  #looks .panel .big{margin-top:10px}
-  #looks label,#dyename{font-size:14px;font-weight:800;color:var(--dim);text-align:left}
-  #called{width:100%;height:50px;padding:0 16px;border:0;border-radius:15px;background:#fffaf0;color:#3a2551;font-family:inherit;font-weight:900;font-size:20px;box-shadow:inset 0 3px 0 rgba(58,37,81,.18);
+  #looks header .icon svg{stroke-width:2.6}
+  #looks header .icon circle{fill:#fff;stroke:none}
+  #called{flex:1;min-width:0;height:44px;padding:0 14px;border:0;border-radius:14px;background:#fffaf0;color:#3a2551;text-align:center;font-family:inherit;font-weight:900;font-size:20px;box-shadow:inset 0 3px 0 rgba(58,37,81,.18);
     -webkit-user-select:text;user-select:text;touch-action:manipulation}
   #called:focus{outline:3px solid var(--gold)}
-  #called::placeholder{color:#b9a6b4}
-  .picks{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between}
-  #heroes:empty,#looks [hidden]{display:none}
-  #dyes{display:grid;grid-template-columns:repeat(6,minmax(0,44px))}
+  #called::placeholder{color:#8f7a94}
+  #mirror{position:relative;flex:1;min-height:110px;width:min(100%,400px);padding:0;background:none}
+  #mirror::before{content:"";position:absolute;left:24%;right:24%;bottom:0;height:22px;border-radius:50%;background:radial-gradient(closest-side,rgba(6,2,20,.7),transparent)}
+  #mirror img{--h:min(66%,290px);position:absolute;left:0;right:0;bottom:8px;margin:auto;height:calc(var(--h) * var(--tall,1));opacity:0;transform-origin:50% 100%}
+  #mirror img[data-pose=lit],#mirror img[data-pose=throw]{--h:min(83%,364px)}
+  #mirror img.on{opacity:1;animation:hop .34s cubic-bezier(.2,1.8,.5,1)}
+  #looks .panel{width:min(100%,430px);padding:12px 12px 16px;gap:10px;border-radius:24px}
+  #tabs{display:flex;gap:4px;padding:4px;border-radius:15px;background:rgba(12,6,34,.45)}
+  #tabs button{flex:1 1 auto;min-width:0;height:40px;padding:0 2px;border-radius:12px;background:none;font-size:13px;font-weight:800;color:var(--dim)}
+  #tabs button[aria-pressed=true]{background:linear-gradient(180deg,#ffe37d,var(--gold) 52%,#ffb32e);color:#5a2503}
+  #picks{height:clamp(78px,23vh,176px);display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:78px;gap:8px;padding:3px;overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
+  .pick{display:grid;place-items:center;min-width:0;padding:7px;border-radius:15px;background:linear-gradient(180deg,#5b49a0,#43357c);box-shadow:inset 0 2px 0 rgba(255,255,255,.2),inset 0 -3px 0 rgba(10,4,34,.35)}
+  .pick img{width:100%;height:64px;object-fit:contain;filter:drop-shadow(0 3px 2px rgba(10,4,34,.45))}
+  .pick svg{width:34px;height:34px;fill:none;stroke:var(--dim);stroke-width:2.4;stroke-linecap:round}
+  .pick:active{transform:scale(.95)}
+  .pick[aria-pressed=true]{background:linear-gradient(180deg,#8f7be0,#6a55bb);box-shadow:0 0 0 3px var(--gold)}
+  #picks.dyes{grid-template-columns:repeat(6,minmax(0,46px));grid-auto-rows:auto;justify-content:space-between;align-content:center;height:78px;padding:0 6px}
   .dye{width:100%;aspect-ratio:1/1;padding:0;border-radius:50%;background:radial-gradient(circle at 34% 28%,rgba(255,255,255,.75),transparent 42%),var(--c);box-shadow:0 4px 0 rgba(10,4,34,.55),inset 0 0 0 2px rgba(255,255,255,.35)}
   .dye[aria-pressed=true]{box-shadow:0 0 0 3px #2b2058,0 0 0 6px var(--gold),0 6px 0 5px rgba(10,4,34,.4)}
   .dye:active{transform:translateY(3px)}
@@ -353,16 +360,13 @@
 <div class="sheet" id="looks">
   <header>
     <button class="icon" data-act="title" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
-    <h2>Your hero</h2>
+    <input id="called" type="text" maxlength="12" placeholder="Flick" aria-label="His name" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done">
+    <button class="icon" data-act="surprise" aria-label="Surprise me"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="8.8" cy="8.8" r="1.7"/><circle cx="15.2" cy="8.8" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="8.8" cy="15.2" r="1.7"/><circle cx="15.2" cy="15.2" r="1.7"/></svg></button>
   </header>
   <button id="mirror" data-act="pose" aria-label="Strike a pose"><img data-pose="idle" class="on" src="./assets/flick-idle.webp" alt=""><img data-pose="lit" src="./assets/flick-lit.webp" alt=""><img data-pose="win" src="./assets/flick-win.webp" alt=""><img data-pose="throw" src="./assets/flick-throw.webp" alt=""></button>
   <div class="panel">
-    <label for="called">Name</label>
-    <input id="called" type="text" maxlength="12" placeholder="Flick" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done">
-    <div id="heroes" class="picks" role="group" aria-label="Hero"></div>
-    <p id="dyename">Colour</p>
-    <div id="dyes" class="picks" role="group" aria-label="Colour"></div>
-    <button class="big" data-act="title">Done</button>
+    <div id="tabs" role="group" aria-label="Kind of part"></div>
+    <div id="picks" role="group" aria-label="Choose"></div>
   </div>
 </div>
 <script type="module" src="./src/main.js"></script>
