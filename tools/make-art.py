@@ -7,7 +7,7 @@ Cuts sprites off their flat green or magenta background, crops, shrinks, saves a
 """
 import glob, os, sys
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 ART, OUT = os.path.join(ROOT, 'art'), os.path.join(ROOT, 'assets')
@@ -297,8 +297,73 @@ def pack(fx):
 
 FLICK = 169 / 311                 # his head is this much smaller in the game than on the sheet
 
+# --- the wardrobe: five sheets of parts, four across and two down, on magenta ---
+
+PARTS = [
+    ('142bb3df', ['tophat', 'crown', 'wizard', 'pirate', 'cowboy', 'chef', 'viking', 'firehat']),
+    ('a03d8eb6', ['miner', 'propeller', 'beanie', 'party', 'blond', 'mohawk', 'cone', 'bomb']),
+    # The seventh face looked too much like a film character's mask, so it stays out.
+    ('554aef2b', ['shades', 'glasses', 'heromask', 'goggles', 'eyepatch', 'moustache', None, 'starglasses']),
+    ('b2663d8d', ['scarf', 'bowtie', 'medal', 'bandana', 'cape', 'jetpack', 'wings', 'dragonwings']),
+    ('c98b8421', ['tuxedo', 'supersuit', 'piratevest', 'firejacket', 'spacesuit', 'armour', 'ninja', 'overalls']),
+]
+# These hats were painted showing their inside. His head goes there, so what is
+# under the front edge is cut away. Points along that edge, on a sheet 1500 wide.
+OPEN = {
+    'crown': [(440, 361), (460, 364), (478, 357), (520, 352), (570, 350), (622, 352), (660, 358), (678, 364), (696, 361)],
+    'wizard': [(752, 368), (765, 370), (780, 362), (820, 356), (860, 349), (880, 348), (920, 351), (960, 361), (1000, 370), (1030, 372), (1060, 370), (1085, 367), (1108, 372)],
+    'pirate': [(1200, 363), (1215, 354), (1240, 346), (1270, 341), (1295, 340), (1325, 341), (1355, 347), (1380, 356), (1391, 364)],
+    'chef': [(458, 825), (476, 821), (492, 812), (515, 806), (560, 803), (605, 804), (640, 811), (659, 820), (676, 825)],
+    'viking': [(808, 817), (829, 815), (845, 808), (870, 802), (905, 799), (940, 799), (980, 802), (1015, 808), (1034, 816), (1056, 817)],
+    'firehat': [(1130, 789), (1143, 787), (1150, 783), (1165, 782), (1185, 786), (1210, 793), (1240, 798), (1290, 801), (1340, 798), (1370, 793), (1400, 786), (1420, 782), (1435, 783), (1443, 787), (1458, 789)],
+}
+
+def between(alpha, at, reach):
+    """The middle of the empty gap nearest to a grid line, as some parts reach over it."""
+    full = (alpha[:, at - reach:at + reach] > 24).sum(0)
+    free = np.nonzero(full == full.min())[0]
+    run = min(np.split(free, np.nonzero(np.diff(free) > 1)[0] + 1), key=lambda r: abs(r.mean() - reach))
+    return at - reach + int(run.mean())
+
+def partsheet(job):
+    part, names = job
+    img = art(part); k = img.width / 1500
+    d = ImageDraw.Draw(img)
+    if 'spacesuit' in names:                        # a plain dial where a space agency's badge was painted
+        for r, c in ((22, (150, 104, 30)), (19, (28, 84, 170)), (15, (52, 128, 222)), (6, (150, 205, 255))):
+            x, y = 219 - (r == 6) * 5, 700 - (r == 6) * 5
+            d.ellipse([(x - r) * k, (y - r) * k, (x + r) * k, (y + r) * k], fill=c)
+    a = np.asarray(img).copy()
+    yy, xx = np.mgrid[0:a.shape[0], 0:a.shape[1]] / k
+    pale = a[..., 1].astype(int) > 60
+    near = np.abs(xx - 1432.5) ** .8 + np.abs(yy - 933) ** .8 < 36 ** .8             # Gemini's mark, pale pink
+    a[near & pale & (a[..., 0] > 200) & (a[..., 2] > 200)] = (255, 0, 255)
+    soft = (np.abs(xx - 1432.5) < 34) & (np.abs(yy - 933) < 34) & (a[..., 0] > 200) & (a[..., 2] > 200)
+    a[soft] = (255, 0, 255)
+    rgba = unpink(Image.fromarray(a))
+    for name in names:
+        if name in OPEN:
+            xs, ys = zip(*OPEN[name])
+            edge = np.interp(xx[0], xs, ys)
+            inside = (xx > xs[0]) & (xx < xs[-1]) & (yy < ys[0] + 60)
+            keep = np.clip((edge[None, :] - yy) * k / 2 + .5, 0, 1)
+            rgba[..., 3] = np.where(inside & (yy > min(ys) - 5), rgba[..., 3] * keep, rgba[..., 3]).astype(np.uint8)
+    h, w = rgba.shape[:2]
+    for n, name in enumerate(names):
+        if not name: continue
+        row = rgba[n // 4 * h // 2:(n // 4 + 1) * h // 2]
+        cuts = [0] + [between(row[..., 3], c * w // 4, round(28 * k)) for c in (1, 2, 3)] + [w]
+        t = tight(row[:, cuts[n % 4]:cuts[n % 4 + 1]], 2, 24)
+        big = 380 if 'wings' in name else 270
+        save(shrink(t, w=big) if t.shape[1] > t.shape[0] else shrink(t, h=big), 'w-' + name, q=86)
+
+def wardrobe():
+    from multiprocessing import Pool
+    with Pool(len(PARTS)) as p: p.map(partsheet, PARTS)
+
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
+    if 'wardrobe' in sys.argv: wardrobe(); sys.exit()
     if 'three' in sys.argv: batch3(sys.argv[2:]); sys.exit()
     lab()
     if 'new' in sys.argv: sys.exit()

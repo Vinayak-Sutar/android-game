@@ -398,8 +398,20 @@ function showPicks() {
     };
     return b;
   }));
-  $('picks').scrollTop = 0;
   markPicks();
+  reveal();
+}
+
+/** Scrolls to what he has on. The last row fades while there is more below it. */
+function reveal() {
+  const box = $('picks');
+  const on = box.querySelector('[aria-pressed=true]');
+  box.scrollTop = on ? on.offsetTop - box.firstChild.offsetTop - (box.clientHeight - on.offsetHeight) / 2 : 0;
+  fade();
+}
+function fade() {
+  const box = $('picks');
+  box.classList.toggle('more', box.scrollTop + box.clientHeight < box.scrollHeight - 6);
 }
 
 function markPicks() {
@@ -430,9 +442,11 @@ function surprise() {
   const on = {};
   for (const t of SLOTS) if (Math.random() < 0.7) on[t.id] = any(PARTS.filter((p) => p.slot === t.id))?.id || '';
   change({ on, dye: any(DYES).id }, 'win');
+  reveal();
 }
 
 $('tabs').hidden = TABS.length < 2;
+$('picks').onscroll = fade;
 $('tabs').replaceChildren(...TABS.map((t) => {
   const b = document.createElement('button');
   b.dataset.tab = t.id;
@@ -506,7 +520,7 @@ const acts = {
   play() { goFull(); load(save.open); },
   levels: levelList,
   title,
-  looks() { mode = 'title'; showPicks(); pose('idle'); show('looks'); },
+  looks() { mode = 'title'; show('looks'); showPicks(); pose('idle'); },
   pose: () => pose(),
   surprise,
   resume() { paused = false; show(null); },

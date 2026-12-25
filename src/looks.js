@@ -33,16 +33,17 @@ const BURNS = new Set(['lit', 'aim', 'throw']);
 
 // Where things sit on him, in pixels of each picture. head: middle, radius,
 // tilt in degrees. eyes: middle between them. neck: under the chin, with the
-// body's tilt. body: the outline of his trunk, without arms and legs.
+// body's tilt. body: the outline of his trunk, without arms and legs. turned:
+// how much narrower his face is when he looks to the side.
 const BONES = {
   idle: { head: [98, 96, 97, 0], eyes: [98, 118], neck: [98, 194, 0], body: [54, 186, 141, 186, 148, 230, 150, 262, 139, 285, 58, 285, 46, 262, 48, 230] },
   lit: { head: [104, 179, 90, 0], eyes: [104, 199], neck: [109, 270, 0], body: [68, 262, 148, 262, 160, 310, 163, 345, 152, 368, 66, 368, 57, 345, 60, 310] },
   win: { head: [138, 94, 98, 0], eyes: [138, 113], neck: [138, 193, 0], body: [94, 186, 182, 186, 192, 230, 197, 262, 186, 293, 92, 293, 80, 262, 84, 230] },
   lost: { head: [101, 96, 100, -5], eyes: [88, 128], neck: [107, 195, 0], body: [64, 190, 150, 190, 158, 230, 162, 262, 152, 290, 70, 290, 59, 262, 61, 230] },
-  point: { head: [105, 102, 104, -11], eyes: [128, 107], neck: [124, 204, 0], body: [80, 194, 164, 190, 180, 240, 185, 275, 172, 306, 83, 306, 67, 275, 72, 240] },
+  point: { head: [105, 102, 104, -11], eyes: [126, 107], turned: 0.92, neck: [124, 204, 0], body: [80, 194, 164, 190, 180, 240, 185, 275, 172, 306, 83, 306, 67, 275, 72, 240] },
   aim: { head: [152, 146, 90, -21], eyes: [174, 142], neck: [190, 236, -14], body: [157, 260, 200, 255, 243, 243, 260, 285, 262, 310, 247, 330, 178, 330, 161, 305, 157, 280] },
   throw: { head: [160, 162, 90, 4], eyes: [171, 177], neck: [122, 250, 16], body: [84, 256, 112, 270, 156, 284, 160, 300, 148, 332, 112, 350, 68, 348, 50, 330, 62, 296] },
-  blow: { head: [126, 98, 100, 0], eyes: [166, 102], neck: [116, 200, 0], body: [74, 192, 160, 192, 170, 240, 172, 270, 161, 295, 73, 295, 59, 270, 62, 240] },
+  blow: { head: [126, 98, 100, 0], eyes: [162, 102], turned: 0.84, neck: [116, 200, 0], body: [74, 192, 160, 192, 170, 240, 172, 270, 161, 295, 73, 295, 59, 270, 62, 240] },
   worry: { head: [104, 100, 104, 0], eyes: [104, 116], neck: [104, 206, 0], body: [58, 196, 151, 196, 159, 240, 164, 275, 152, 309, 58, 309, 45, 275, 49, 240] },
   idea: { head: [227, 138, 103, 9], eyes: [207, 138], neck: [204, 240, 2], body: [158, 230, 246, 230, 255, 280, 259, 315, 247, 343, 163, 343, 145, 315, 148, 280] },
 };
@@ -108,7 +109,7 @@ export async function partPic(id) { return (partPics[id] ||= await load(`w-${id}
 function seat(part, img, b) {
   const [hx, hy, r, tilt] = b.head;
   const unit = 2 * r;
-  let w = (part.wide ?? 1) * unit;
+  let w = (part.wide ?? 1) * unit * (part.slot === 'face' ? b.turned ?? 1 : 1);
   let x; let y; let a = tilt * RAD;
   let h = (w * img.height) / img.width;
   // Along the tilt of the head: u to his left, v down.
