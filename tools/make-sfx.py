@@ -11,6 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'art', 'sfx')
 SR = 44100
 MARK = 0.05          # a tick here tells the game how far the decoder shifted everything
+AIR = 1.55           # the one knob for all of it: higher is brighter, lower is softer
 db = lambda x: 10 ** (x / 20)
 
 cache = {}
@@ -33,6 +34,25 @@ def tone(x, hp=0, lp=0, shelf=None):
     if shelf: X *= 1 + (db(shelf[1]) - 1) / (1 + (shelf[0] / f) ** 2)
     return np.fft.irfft(X, n)[:len(x)]
 
+def warm(x, top):
+    """The house tone. Ears tire of 2 to 5 kHz first, so there is a dip there, and little above top."""
+    n = len(x) + 4096
+    X = np.fft.rfft(x, n); f = np.fft.rfftfreq(n, 1 / SR) + 1e-6
+    X *= 1 - (1 - db(-3.5)) * np.exp(-(np.log2(f / 3000) / 0.75) ** 2)
+    X *= 1 / np.sqrt(1 + (95 / f) ** 4) / np.sqrt(1 + (f / (top * AIR)) ** 4)
+    return np.fft.irfft(X, n)[:len(x)]
+
+halls = {}
+def room(x, wet, length):
+    """A little of the vault around it: a dark, short echo that rounds off the edges."""
+    if length not in halls:
+        n = int(length * SR); r = np.random.default_rng(7).standard_normal(n) * np.exp(-np.arange(n) / SR / (length / 5))
+        r = tone(r, hp=220, lp=1900); r[:int(0.006 * SR)] = 0; halls[length] = r / np.sqrt((r * r).sum())
+    r = halls[length]; n = len(x) + len(r); N = 1 << int(np.ceil(np.log2(n)))
+    y = np.fft.irfft(np.fft.rfft(x, N) * np.fft.rfft(r, N), N)[:n]
+    y[:len(x)] = y[:len(x)] * db(wet) + x; y[len(x):] *= db(wet)
+    return y
+
 def fade(x, fi=0.001, fo=0.03):
     x = x.copy(); a = min(len(x), int(fi * SR)); b = min(len(x), int(fo * SR))
     if a: x[:a] *= np.linspace(0, 1, a)
@@ -52,8 +72,8 @@ def cut(name, t=0.0, g=0.0, rate=1.0, a=0.0, d=None, fi=0.001, fo=0.03, rev=Fals
     return t, fade(x, fi, fo) / np.abs(x).max() * db(g)
 
 def loud(x):
-    """What a phone speaker makes of it: the loudest 60 ms above the bass."""
-    y = tone(np.pad(x, 400), hp=380); n = int(0.06 * SR)
+    """How loud it seems on a phone: the loudest 60 ms above the bass, and treble counts for more."""
+    y = tone(np.pad(x, 400), hp=300, shelf=(1800, 5)); n = int(0.06 * SR)
     c = np.cumsum(np.r_[0, y * y])
     return np.sqrt((c[n:] - c[:-n]).max() / n) if len(c) > n + 1 else np.sqrt((y * y).sum() / n)
 
@@ -73,22 +93,24 @@ def ceiling(x, top=0.93):
     g = np.minimum(1, top / np.maximum(m, 1e-9))
     return x * np.minimum(np.convolve(np.pad(g, n // 2, 'edge'), np.ones(n) / n, 'same')[n // 2:n // 2 + len(x)], 1).clip(0, top / np.maximum(np.abs(x), 1e-9))
 
-def mix(level, *layers, press=0, end=None, fo=0.05):
+def mix(level, *layers, press=0, end=None, fo=0.05, top=3600, soft=0.003, echo=-15, hall=0.35, crest=13):
+    """top: where the treble ends. soft: seconds the start takes. crest: how far, in decibels, a peak may stick out."""
     n = max(int(t * SR) + len(x) for t, x in layers); y = np.zeros(n)
     for t, x in layers: y[int(t * SR):int(t * SR) + len(x)] += x
     if end: y = y[:int(end * SR)]
-    y = tone(y, hp=45)
     if press: y = squeeze(y, press)
-    y = y[:len(y) - int(np.argmax(np.abs(y[::-1]) > np.abs(y).max() * 0.004))]     # nothing after it is over
-    y = fade(y, 0.0005, min(fo, len(y) / SR / 2))
-    return ceiling(y * db(level) / loud(y))
+    y = fade(warm(y, top), soft, min(fo, len(y) / SR / 2))
+    if echo: y = room(y, echo, hall)
+    y = y[:len(y) - int(np.argmax(np.abs(y[::-1]) > np.abs(y).max() * 0.006))]     # nothing after it is over
+    y = fade(y, 0.0005, min(0.04, len(y) / SR / 3))
+    return ceiling(y * db(level) / loud(y), min(0.8, db(level + crest)))
 
 def snaps(name, n, d=0.09):
-    """The n sharpest cracks in a recording of a fire."""
-    x = tone(load(name)[:SR * 20], hp=900); e = np.abs(x); out = []
+    """The n clearest pops in a recording of a fire."""
+    x = tone(load(name)[:SR * 20], hp=350); e = np.abs(tone(x, hp=900)); out = []
     while len(out) < n:
         i = int(e.argmax()); e[max(0, i - SR // 5):i + SR // 5] = 0
-        y = x[max(0, i - 90):i + int(d * SR)]; out.append((0, fade(y, 0.001, d * 0.7) / np.abs(y).max()))
+        y = x[max(0, i - 120):i + int(d * SR)]; out.append((0, fade(y, 0.002, d * 0.7) / np.abs(y).max()))
     return out
 
 def ring(name, a, length, over=0.6, **eq):
@@ -101,56 +123,53 @@ W, S1, S2, BANG, WET, FALL, RPG = 'metal-wood', 'sfx1', 'sfx2', 'bang', 'water',
 
 def kit():
     k = {}
-    # --- fingers on the screen: short, soft, wooden
-    k['tap'] = [mix(-27, cut(f'{S1}/plop_01', rate=1.1), cut(f'{S1}/switch_02', g=-9))]
-    k['pick'] = [mix(-25, cut(f'{S1}/plop_02', a=0.02, rate=r), cut(f'{W}/wood_hit_07', g=-14, rate=1.5)) for r in (1.15, 1.25)]
-    k['place'] = [mix(-20, cut(f'{W}/wood_hammer_01', rate=r), cut(f'{S1}/plop_01', g=-6, rate=0.8)) for r in (1.0, 1.1)]
-    k['no'] = [mix(-25, cut(f'{W}/wood_hit_07', rate=0.72), cut(f'{W}/wood_hit_07', t=0.11, rate=0.62, g=-2))]
+    # --- fingers on the screen: small, round, wooden
+    k['tap'] = [mix(-29, cut(f'{S1}/plop_01', rate=0.95), top=2600)]
+    k['pick'] = [mix(-27, cut(f'{S1}/plop_02', a=0.02, rate=r), top=2600) for r in (1.0, 1.1)]
+    k['place'] = [mix(-23, cut(f'{W}/wood_hammer_01', rate=r), cut(f'{S1}/plop_01', g=-5, rate=0.7), top=2800) for r in (0.85, 0.95)]
+    k['no'] = [mix(-26, cut(f'{W}/wood_hit_07', rate=0.72), cut(f'{W}/wood_hit_07', t=0.11, rate=0.62, g=-2), top=2600)]
     # --- what is let go
-    k['powder'] = [mix(-23, cut(f'{RPG}/stones_03', a=a, d=0.42, fo=0.2, lp=7500), cut(f'{S1}/paper_02', a=0.1, d=0.4, fi=0.08, fo=0.22, g=-7, hp=500), press=2) for a in (0, 0.12)]
-    k['oil'] = [mix(-21, cut(f'{WET}/bubble_02', rate=r), cut(f'{WET}/slime_16', t=0.03, g=-5), cut(f'{WET}/bubble_02', t=0.17, rate=r * 1.25, g=-5)) for r in (0.85, 0.95)]
-    k['water'] = [mix(-21, cut(f'{WET}/splash_14', fo=0.12), cut(f'{WET}/{b}', t=0.05, g=-7), press=2) for b in ('splash_12', 'splash_15')]
-    k['gas'] = [mix(-25, cut(f'{S2}/sfx100v2_air_02', d=0.6, fi=0.08, fo=0.4, lp=4500, die=0.3))]
-    k['stone'] = [mix(-20, cut(f'{FALL}/bfh1_hit_01', d=0.28, fo=0.15), cut(f'{RPG}/item_stone_02', t=0.01, g=-7, rate=0.8))]
-    k['metal'] = [mix(-21, cut(f'{W}/metal_sheet_05'), cut(f'{S1}/metal_04', g=-6, d=0.3, fo=0.15))]
-    k['ice'] = [mix(-22, cut(f'{S1}/glass_01', rate=0.85), cut(f'{RPG}/item_stone_04', g=-6))]
-    # --- fire
-    k['match'] = [mix(-18, cut(f'{RPG}/spell_fire_06', d=0.7, fo=0.35, die=0.28, lp=9000), cut(f'{W}/wood_cracking_02', g=-6))]
-    k['catch'] = [mix(-27, cut(f'{RPG}/spell_fire_07', a=0.06, d=0.24, fi=0.02, fo=0.14, rate=r, hp=300), cut(f'{W}/{c}', t=0.03, g=-8)) for r, c in ((1.2, 'wood_cracking_01'), (1.4, 'wood_cracking_02'), (1.05, 'wood_cracking_04'))]
-    k['crack'] = [mix(-23, s) for s in snaps('fire-1/fire-1', 4) + snaps('fireplace/fire', 3)]
-    k['fling'] = [mix(-18, cut(f'{RPG}/{f}', d=0.55, fi=0.07, fo=0.34, rate=1.15, a=0.05, lp=8000), cut(f'{S2}/sfx100v2_air_03', g=-7, fi=0.04, fo=0.1, lp=7000)) for f in ('spell_fire_02', 'spell_fire_01')]
-    k['land'] = [mix(-22, cut(f'{RPG}/spell_fire_07', a=0.05, d=0.3, fi=0.01, fo=0.18, rate=1.1), cut(f'{RPG}/item_stone_04', g=-9))]
-    k['bounce'] = [mix(-24, cut(f'{RPG}/item_stone_02', rate=r), cut(f'{W}/wood_hit_07', g=-8, rate=1.4)) for r in (0.9, 1.05)]
+    k['powder'] = [mix(-27, cut(f'{RPG}/stones_03', a=a, d=0.36, fi=0.03, fo=0.2, rate=0.62), cut(f'{S1}/paper_02', a=0.1, d=0.4, fi=0.08, fo=0.22, g=-5, rate=0.75), top=2300, soft=0.02) for a in (0, 0.12)]
+    k['oil'] = [mix(-24, cut(f'{WET}/bubble_02', rate=r), cut(f'{WET}/slime_16', t=0.03, g=-6), cut(f'{WET}/bubble_02', t=0.17, rate=r * 1.25, g=-5), top=2600) for r in (0.85, 0.95)]
+    k['water'] = [mix(-25, cut(f'{WET}/bubble_02', rate=r * 1.3), cut(f'{WET}/splash_14', t=0.02, g=-4, rate=0.62, fi=0.01, fo=0.2, lp=3800), cut(f'{WET}/slime_16', t=0.12, g=-6, rate=r), top=4200, soft=0.006) for r in (1.0, 1.15)]
+    k['gas'] = [mix(-27, cut(f'{RPG}/spell_fire_07', rate=0.75, fi=0.1, fo=0.3, hp=200), cut(f'{S2}/sfx100v2_air_02', d=0.6, fi=0.1, fo=0.4, rate=0.6, g=-10, lp=1800, die=0.3), top=2000, soft=0.03)]
+    k['stone'] = [mix(-23, cut(f'{FALL}/bfh1_hit_06', rate=0.95), cut(f'{FALL}/bfh1_wood_hit_03', g=-3), top=2600)]
+    k['metal'] = [mix(-25, cut(f'{S1}/metal_04', d=0.4, fo=0.2, rate=0.9), cut(f'{W}/metal_sheet_05', g=-9, rate=0.75), top=2800)]
+    k['ice'] = [mix(-26, cut(f'{S1}/glass_01', rate=0.5, fo=0.2), cut(f'{S1}/plop_02', g=-1, rate=1.2), top=3600, soft=0.005)]
+    # --- fire: air and wood, no spit
+    k['match'] = [mix(-22, cut(f'{RPG}/spell_fire_07', fo=0.25, hp=120), cut(f'{RPG}/spell_fire_06', g=-9, d=0.6, fi=0.03, fo=0.35, die=0.25, rate=0.7, lp=2200), top=2600, soft=0.012)]
+    k['catch'] = [mix(-30, cut(f'{RPG}/spell_fire_07', a=0.04, d=0.3, fi=0.04, fo=0.18, rate=r, hp=200), top=2000, soft=0.02) for r in (1.15, 1.3, 1.0)]
+    k['crack'] = [mix(-31, s, top=3200, soft=0.002, crest=11) for s in snaps('fire-1/fire-1', 4) + snaps('fireplace/fire', 3)]
+    k['fling'] = [mix(-21, cut('flame/flame_0', rate=1.5, fi=0.03, fo=0.15), cut(f'{RPG}/{f}', d=0.55, fi=0.08, fo=0.34, rate=0.8, a=0.05, g=-3, lp=2000), top=2400, soft=0.02) for f in ('spell_fire_02', 'spell_fire_01')]
+    k['land'] = [mix(-24, cut(f'{RPG}/spell_fire_07', a=0.05, d=0.3, fi=0.01, fo=0.18), cut(f'{W}/wood_hit_07', g=-5, rate=0.8), top=2400)]
+    k['bounce'] = [mix(-26, cut(f'{W}/wood_hit_07', rate=r), cut(f'{S1}/plop_02', g=-6, rate=0.9), top=2600) for r in (1.0, 1.15)]
     # --- water on fire, salt in water, ice going
-    k['hiss'] = [mix(-27, cut(f'steam/steam hisses - Marker #{n}', d=0.55, fi=0.02, fo=0.35, lp=5000, die=0.25)) for n in (1, 2, 3)]
-    k['fizz'] = [mix(-27, cut(f'steam/steam hisses - Marker #{n}', d=0.16, fo=0.1, lp=6500), cut(f'{W}/{c}', g=-3, rate=1.3)) for n, c in ((4, 'wood_cracking_01'), (2, 'wood_cracking_04'))]
-    k['drip'] = [mix(-28, cut(f'bubbles/bubbles-single1', rate=r)) for r in (1.2, 1.45)]
+    k['hiss'] = [mix(-32, cut(f'steam/steam hisses - Marker #{n}', d=0.3, fi=0.03, fo=0.2, rate=0.5, lp=1700, die=0.25), top=2000, soft=0.03) for n in (1, 2, 3)]
+    k['fizz'] = [mix(-30, cut(f'{S1}/plop_02', rate=1.3), cut(f'steam/steam hisses - Marker #{n}', d=0.12, fi=0.01, fo=0.08, g=-6, rate=0.5, lp=2000), top=2300, soft=0.004) for n in (4, 2)]
+    k['drip'] = [mix(-31, cut(f'bubbles/bubbles-single1', rate=r), top=2600) for r in (1.1, 1.3)]
     # --- things that break, fall and move
-    k['smash'] = [mix(-15, cut('glass/glass_breaking', d=0.75, fo=0.3), cut(f'{FALL}/bfh1_glass_breaking_05', g=-3), press=2),
-                  mix(-15, cut(f'{FALL}/bfh1_glass_breaking_01'), cut(f'{FALL}/bfh1_glass_breaking_04', t=0.02, g=-4), cut(f'{FALL}/bfh1_glass_falling_02', t=0.1, g=-8, d=0.5, fo=0.25), press=2)]
-    k['thud'] = [mix(-15, cut(f'{S1}/slam_05'), cut(f'{FALL}/bfh1_hit_06', g=-1, rate=0.85), cut(f'{RPG}/stones_04', t=0.06, g=-9), press=2)]
-    k['chip'] = [mix(-23, cut(f'{FALL}/{n}', d=0.3, fo=0.15), press=2) for n in ('bfh1_rock_breaking_03', 'bfh1_rock_falling_08')]
-    k['press'] = [mix(-18, cut('metal-do/metal_button_press1'), cut(f'{W}/lock_open_01', t=0.1, g=-6, a=0.3), press=2)]
-    k['valve'] = [mix(-20, cut('mechanical/squeakyclick2', a=0.05), cut(f'{S2}/sfx100v2_air_02', t=0.22, g=-7, d=0.7, fi=0.08, fo=0.4, lp=6500)), mix(-21, cut('mechanical/squeakyclick2', a=0.05, rate=0.9, d=0.3), cut('metal-do/metal_button_press2', t=0.2, g=-3))]
-    k['dry'] = [mix(-24, cut('bubbles/bubbles-single3', rate=0.9))]
-    k['puff'] = [mix(-18, cut('flame/flame_0', d=0.42, fi=0.02, fo=0.2), cut(f'{S2}/sfx100v2_air_03', t=0.03, rate=0.7, g=-2), cut(f'{W}/wood_squeak_01', g=-14))]
-    k['clack'] = [mix(-18, cut(f'{W}/wood_slam_02'), cut(f'{W}/metal_hit_03', t=0.05, g=-9), press=2)]
-    # --- bangs: a crack to hear, a body to feel, and bits coming down
-    k['boom1'] = [mix(-16.5, cut(f'{BANG}/{b}', d=0.5, fo=0.25, die=0.16), cut(f'{S1}/hit_04', g=-6, rate=0.9), press=1.4, end=0.5, fo=0.2) for b in ('cannon_05', 'cannon_03', 'bang_05')]
-    k['boom2'] = [mix(-14.5, cut(f'{BANG}/{a}', die=0.25), cut(f'{BANG}/{b}', g=-2, rate=0.8, die=0.25), cut(f'{FALL}/{c}', t=0.16, g=-15, d=0.6, fo=0.3), press=1.5, end=0.95, fo=0.4)
-                  for a, b, c in (('cannon_04', 'cannon_05', 'bfh1_rock_falling_01'), ('bang_01', 'cannon_03', 'bfh1_rock_falling_09'), ('bang_07', 'cannon_04', 'bfh1_falling_05'))]
-    k['boom3'] = [mix(-13, cut(f'{BANG}/cannon_02', rate=0.8), cut(f'{BANG}/cannon_04', g=-1, die=0.3), cut('explosions/explosion1_0', g=-7, d=1.7, fo=0.9, die=0.38, lp=6000), cut(f'{FALL}/bfh1_falling_04', t=0.28, g=-17), press=1.5, end=1.6, fo=0.7),
-                  mix(-13, cut(f'{BANG}/cannon_01', rate=0.85), cut(f'{BANG}/bang_09', g=-1, rate=0.8), cut('chunky/Chunky_Explosion', g=-8, d=1.8, fo=1.0, die=0.4), cut(f'{FALL}/bfh1_falling_05', t=0.3, g=-16), press=1.5, end=1.6, fo=0.8)]
+    k['smash'] = [mix(-21, cut('glass/glass_breaking', d=0.8, fo=0.35, rate=r), cut(f'{FALL}/bfh1_hit_08', g=-4, rate=0.8), top=4600, soft=0.005) for r in (0.76, 0.84)]
+    k['thud'] = [mix(-19, cut(f'{S1}/slam_02'), cut(f'{FALL}/bfh1_hit_06', g=-3, rate=0.8), cut(f'{FALL}/bfh1_wood_hit_03', g=-4), top=2400, hall=0.6)]
+    k['chip'] = [mix(-28, cut(f'{FALL}/{n}', d=0.3, fo=0.15, rate=0.7), top=2300) for n in ('bfh1_rock_falling_02', 'bfh1_rock_breaking_01')]
+    k['press'] = [mix(-23, cut('metal-do/metal_button_press2', rate=0.75), cut(f'{W}/metal_slam_01', g=-4), top=2600)]
+    k['valve'] = [mix(-25, cut('metal-do/metal_button_press2', rate=0.85), cut(f'{S1}/metal_04', t=0.06, g=-8, rate=0.8, d=0.3, fo=0.2), top=2500), mix(-25, cut('metal-do/metal_button_press2', rate=0.7), top=2300)]
+    k['dry'] = [mix(-27, cut('bubbles/bubbles-single3', rate=0.9), top=2600)]
+    k['puff'] = [mix(-21, cut('flame/flame_0', d=0.42, fi=0.02, fo=0.2), cut(f'{RPG}/spell_fire_07', t=0.02, g=-4, rate=0.85, fi=0.03, fo=0.2), top=2000, soft=0.015)]
+    k['clack'] = [mix(-22, cut(f'{W}/wood_slam_02', rate=0.75), cut(f'{W}/wood_hammer_01', g=-3, rate=0.8), top=2500)]
+    # --- bangs: round and deep, felt more than they sting
+    k['boom1'] = [mix(-22, cut(f'{BANG}/{b}', d=0.5, fo=0.25, die=0.2), cut(f'{S1}/{h}', g=-5, rate=0.85), end=0.5, fo=0.2, top=2600, soft=0.003, crest=11) for b, h in (('bang_08', 'explosion'), ('bang_10', 'hit_04'), ('bang_07', 'explosion'))]
+    k['boom2'] = [mix(-19.5, cut(f'{BANG}/{a}', rate=0.92), cut(f'{BANG}/{b}', g=-3, rate=0.8), cut(f'{S1}/explosion', g=-7, rate=0.7), end=0.9, fo=0.4, top=2600, soft=0.003, hall=0.6, crest=11) for a, b in (('bang_07', 'bang_03'), ('fw_06', 'bang_10'), ('cannon_02', 'bang_08'))]
+    k['boom3'] = [mix(-17.5, cut('chunky/Chunky_Explosion', d=1.7, fo=1.0, die=0.5, rate=1.1), cut(f'{BANG}/{a}', g=-2, rate=0.75), cut(f'{BANG}/bang_03', g=-3, rate=0.85), end=1.5, fo=0.8, top=2600, soft=0.004, hall=0.9, crest=11) for a in ('cannon_02', 'bang_07')]
     # --- the vault
-    k['hold'] = [mix(-23, cut(f'{BANG}/cannon_02', d=0.8, rate=0.9, rev=True, fi=0.3, fo=0.02, hp=90), press=2)]
-    k['clank'] = [mix(-15, cut(f'{W}/metal_hit_03', rate=0.8), cut(f'{S1}/gong_01', g=-5, rate=0.8, d=0.9, fo=0.5), cut(f'{W}/metal_slam_01', g=-2))]
-    k['open'] = [mix(-12, cut(f'{BANG}/cannon_02', rate=0.7), cut(f'{BANG}/cannon_04', die=0.3), cut('explosions/explosion1_0', g=-6, d=1.6, fo=0.9, die=0.45, lp=7000), cut(f'{W}/metal_hit_03', t=0.0, g=-5, rate=0.7), cut(f'{W}/metal_falling_01', t=0.18, g=-9), cut(f'{FALL}/bfh1_metal_falling_01', t=0.55, g=-11, rate=0.9), press=1.5, end=1.8, fo=0.7)]
-    k['coins'] = [mix(-19, cut(f'{RPG}/item_coins_04', d=1.4, fo=0.4), cut(f'{RPG}/item_coins_02', t=0.12, g=-3), cut(f'{RPG}/item_coins_03', t=0.38, g=-4), cut(f'{RPG}/item_coins_01', t=0.7, g=-5), cut('goldsack/gold_sack', t=0.15, a=0.85, g=-8, lp=9000), press=2.5)]
+    k['hold'] = [mix(-30, cut(f'{BANG}/cannon_02', d=0.8, rate=0.8, rev=True, fi=0.4, fo=0.06, hp=90), top=1200, soft=0.1)]
+    k['clank'] = [mix(-21, cut(f'{S1}/gong_01', rate=0.62, d=1.0, fo=0.6), cut(f'{W}/metal_slam_01', g=-1), top=2200, soft=0.005, hall=0.6)]
+    k['open'] = [mix(-16, cut('chunky/Chunky_Explosion', d=1.8, fo=1.0, die=0.55), cut(f'{BANG}/cannon_02', g=-1, rate=0.7), cut(f'{W}/metal_slam_01', g=-3, rate=0.8), cut(f'{S1}/gong_01', t=0.03, g=-11, rate=0.7, fo=0.6), end=1.8, fo=0.8, top=2200, soft=0.006, hall=0.9, crest=11)]
+    k['coins'] = [mix(-25, cut(f'{RPG}/item_coins_02', rate=0.8), cut(f'{RPG}/item_coins_04', t=0.12, d=1.2, fo=0.5, g=-5, rate=0.7), cut(f'{RPG}/item_coins_02', t=0.45, g=-4, rate=0.9), cut(f'{RPG}/item_coins_02', t=0.8, g=-8, rate=0.75), top=4800, soft=0.006, hall=0.6, crest=12)]
     # --- how it went. The same tune on two instruments, and three bells in its key.
     J = 'jingles/jingles_'
-    k['won'] = [mix(-16, cut(J + 'STEEL10', fo=0.2), cut(J + 'PIZZA10', g=-3, fo=0.1))]
-    k['lost'] = [mix(-20, cut(J + 'PIZZA11', fo=0.1), cut(J + 'STEEL11', g=-8, fo=0.2))]
-    k['star'] = [mix(-19, cut('bells/bell_ding1', rate=r, d=1.2, fo=0.6)) for r in (1.0, 1.26, 1.498)]
+    k['won'] = [mix(-21, cut(J + 'STEEL10', fo=0.2), cut(J + 'PIZZA10', g=-3, fo=0.1), hall=0.9)]
+    k['lost'] = [mix(-24, cut(J + 'PIZZA11', fo=0.1), cut(J + 'STEEL11', g=-8, fo=0.2), hall=0.6)]
+    k['star'] = [mix(-25, cut('bells/bell_ding1', rate=r, d=1.2, fo=0.6), top=5000, soft=0.005, hall=0.9, echo=-12, crest=11) for r in (0.75, 0.945, 1.1235)]
     return k
 
 def main():
@@ -163,10 +182,10 @@ def main():
             row.append(f'[{at():.4f}, {len(x) / SR:.3f}]'); y += [x, np.zeros(int(0.05 * SR))]
         out.append(f"  {name}: [{', '.join(row)}],")
     # The fire never stops: played round and round from inside its own copy.
-    L = 5.5; f = ring('fireplace/fire', 2.0, L, hp=260, shelf=(1500, 9)); f = f * db(-25) / np.sqrt((tone(f, hp=380) ** 2).mean()); f = ceiling(f, 0.6)
+    L = 5.5; f = ring('fireplace/fire', 2.0, L, hp=330, lp=1500 * AIR); f = f * db(-25) / np.sqrt((tone(f, hp=300) ** 2).mean()); f = ceiling(f, 0.35)
     loop = f'[{at() + 0.2:.4f}, {L}]'; y += [np.r_[f, f[:int(0.5 * SR)]], np.zeros(int(0.1 * SR))]
     y = np.concatenate(y)
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', '-', '-c:a', 'libmp3lame', '-b:a', '96k', '-map_metadata', '-1', os.path.join(ROOT, 'assets', 'sfx.mp3')], input=y.astype(np.float32).tobytes(), check=True)
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', '-', '-c:a', 'libmp3lame', '-b:a', '80k', '-map_metadata', '-1', os.path.join(ROOT, 'assets', 'sfx.mp3')], input=y.astype(np.float32).tobytes(), check=True)
     stamp = hashlib.md5(open(os.path.join(ROOT, 'assets', 'sfx.mp3'), 'rb').read()).hexdigest()[:8]     # so an old copy never meets a new map
     with open(os.path.join(ROOT, 'src', 'sfx-map.js'), 'w', encoding='utf-8', newline='\n') as h:
         h.write('// Where each sound is on assets/sfx.mp3: [second it starts, how long]. Several\n// takes of the same sound follow each other. Written by tools/make-sfx.py.\n'

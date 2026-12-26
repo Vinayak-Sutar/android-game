@@ -1,7 +1,8 @@
 // The game's sounds: real recordings, layered and levelled by tools/make-sfx.py
 // into one file, assets/sfx.mp3. Most have a few takes, and each plays at a
 // slightly different pitch, so nothing repeats itself. In a chain every bang
-// is a touch higher than the last.
+// is a touch higher than the last. Kept round and soft on purpose: treble that
+// goes on and on, like a hissing fire, is what makes a game tiring to hear.
 
 import { FIRE, MARK, TAKES } from './sfx-map.js';
 import { SOUNDS } from './assets.js';
@@ -34,7 +35,7 @@ async function fetchTape() {
 }
 fetchTape();
 
-const LAST = 0.8;
+const LAST = 0.88;                             // after the squeeze, which also lifts everything
 const apple = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 let still = null;                              // older iPhones: a silent track that keeps the sound on
@@ -70,10 +71,10 @@ function build() {
   claim();
   ctx = new AC();
   if (ctx.state !== 'running') ctx.resume().catch(() => {});
-  asked = 0; heard = -1; fire = null; under = 0; nextCrack = 0; live.clear();
+  asked = 0; heard = -1; fire = null; under = 0; nextCrack = 0; lastBoom = -9; live.clear();
   for (const k in lastAt) delete lastAt[k];             // a new clock starts at zero
   const limit = ctx.createDynamicsCompressor();
-  limit.threshold.value = -12; limit.knee.value = 8; limit.ratio.value = 5; limit.attack.value = 0.004; limit.release.value = 0.16;
+  limit.threshold.value = -16; limit.knee.value = 14; limit.ratio.value = 3; limit.attack.value = 0.006; limit.release.value = 0.24;
   const last = ctx.createGain();
   last.gain.value = LAST;
   out = ctx.createGain();
@@ -187,11 +188,11 @@ export function burn(n, rate = 1) {
     fire = { src, g };
   }
   const size = Math.min(1, Math.sqrt(n / 260));
-  fire.g.gain.setTargetAtTime(n ? (0.16 + 0.44 * size) * (t < under ? 0.4 : 1) : 0, t, n ? 0.12 : 0.25);
+  fire.g.gain.setTargetAtTime(n ? (0.12 + 0.3 * size) * (t < under ? 0.4 : 1) : 0, t, n ? 0.12 : 0.25);
   fire.src.playbackRate.setTargetAtTime(bend() * (1.12 - 0.17 * size), t, 0.1);
   if (!n || t < nextCrack) return;
-  nextCrack = t + (0.06 + Math.random() * 0.34) / (0.4 + size) / Math.max(0.25, rate);
-  play('crack', { vol: 0.15 + Math.random() ** 2 * 0.6, vary: 0.25, most: 4, world: true });
+  nextCrack = t + (0.12 + Math.random() * 0.6) / (0.5 + size) / Math.max(0.25, rate);
+  play('crack', { vol: 0.25 + Math.random() ** 2 * 0.65, vary: 0.15, most: 3, world: true });
 }
 
 const world = (name, o) => play(name, { world: true, ...o });
@@ -201,6 +202,7 @@ const DROPS = { powder: 'powder', salt: 'powder', oil: 'oil', water: 'water', ga
 
 let step = 0;                                  // which bang of the chain this is
 let catchGap = 0;
+let lastBoom = -9;
 export const sfx = {
   start() { step = 0; },
   tap() { play('tap', { vary: 0.03 }); },
@@ -209,14 +211,14 @@ export const sfx = {
   no() { play('no', { vary: 0 }); },
   match() { world('match'); buzz(10); },
   /** Hundreds a second in a big fire: a few are enough, the roar does the rest. */
-  catches() { if (world('catch', { gap: catchGap, vary: 0.15, vol: 0.9 })) catchGap = 0.22 + Math.random() * 0.4; },
-  hiss() { world('hiss', { gap: 0.16, vary: 0.1 }); },
-  drip() { world('drip', { gap: 0.22, vary: 0.2 }); },
+  catches() { if (world('catch', { gap: catchGap, vary: 0.12, vol: 0.9 })) catchGap = 0.5 + Math.random() * 0.8; },
+  hiss() { world('hiss', { gap: 0.35, vary: 0.1 }); },
+  drip() { world('drip', { gap: 0.28, vary: 0.15 }); },
   fizz() { world('fizz', { gap: 0.08, vary: 0.15 }); },
   fling() { world('fling'); buzz(16); },
   bounce() { world('bounce', { gap: 0.06, vary: 0.1 }); buzz(5); },
   land() { world('land'); },
-  chip() { world('chip', { gap: 0.18, vary: 0.12 }); },
+  chip() { world('chip', { gap: 0.25, vary: 0.1 }); },
   smash() { world('smash'); buzz([20, 20, 40]); },
   thud() { world('thud', { gap: 0.1 }); buzz(45); },
   press() { world('press'); buzz(20); },
@@ -228,7 +230,9 @@ export const sfx = {
   boom(n) {
     const size = Math.min(1, n / 130);
     const kind = n < 22 ? 'boom1' : n < 85 ? 'boom2' : 'boom3';
-    world(kind, { gap: 0.05, vol: 0.8 + 0.2 * size, rate: 0.94 + Math.min(step++, 14) * 0.022 });
+    // One right after another: the later ones step back, so a chain rolls and does not hammer.
+    const near = ctx ? Math.max(0, 1 - (ctx.currentTime - lastBoom) / 0.5) : 0;
+    if (world(kind, { gap: 0.09, most: 2, vol: (0.8 + 0.2 * size) * (1 - 0.35 * near), rate: 0.94 + Math.min(step++, 12) * 0.01 })) lastBoom = ctx.currentTime;
     if (ctx) under = ctx.currentTime + 0.2 + 0.4 * size;
     buzz(14 + Math.round(40 * size));
   },
