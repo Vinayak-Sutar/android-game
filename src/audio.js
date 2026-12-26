@@ -6,6 +6,8 @@
 
 import { FIRE, MARK, TAKES } from './sfx-map.js';
 import { SOUNDS } from './assets.js';
+import { loadTape } from './tape.js';
+import { attach, playOn, setMusic, step as giveWay } from './music.js';
 
 let ctx = null;
 let out = null;
@@ -21,15 +23,8 @@ async function fetchTape() {
   if (tape || fetching) return;
   fetching = true;
   try {
-    const bytes = await (await fetch(SOUNDS)).arrayBuffer();
-    const Off = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-    const got = await new Promise((ok, no) => { new Off(1, 1, 44100).decodeAudioData(bytes, ok, no)?.catch?.(no); });
-    // Decoders add a little silence in front, each its own amount. The tick at MARK shows how much.
-    const d = got.getChannelData(0);
-    let i = 0;
-    while (i < got.sampleRate * 0.25 && Math.abs(d[i]) < 0.3) i++;
-    lead = i < got.sampleRate * 0.25 ? i / got.sampleRate - MARK : 0;
-    tape = got;
+    const got = await loadTape(SOUNDS, MARK);
+    lead = got.lead; tape = got.buffer;
   } catch { /* offline: the next tap tries again */ }
   fetching = false;
 }
@@ -80,6 +75,7 @@ function build() {
   out = ctx.createGain();
   out.gain.value = muted ? 0 : 1;
   out.connect(limit).connect(last).connect(ctx.destination);
+  attach(ctx);
 }
 
 /**
@@ -117,7 +113,9 @@ export function rest(hidden) {
   if (hidden) ctx.suspend().catch(() => {}); else ctx.resume().catch(() => {});
 }
 
-export function setMuted(m) { muted = m; if (out) out.gain.value = m ? 0 : 1; if (ctx) claim(); }
+let tune = true;
+export function setTune(yes) { tune = yes; setMusic(tune && !muted); }
+export function setMuted(m) { muted = m; setMusic(tune && !muted); if (out) out.gain.value = m ? 0 : 1; if (ctx) claim(); }
 
 /** What the phone says about the sound, for a screenshot when it is silent. */
 export const soundState = () => [tape ? 'loaded' : 'not loaded', ctx ? ctx.state : 'not started', ctx ? `${ctx.currentTime.toFixed(1)}s` : '',
@@ -170,7 +168,9 @@ let nextCrack = 0;
 let under = 0;                                 // until when the fire gives way to a bang
 /** n: how many cells burn. rate: the speed of time. */
 export function burn(n, rate = 1) {
-  if (!ctx || !tape || ctx.state !== 'running') return;
+  if (!ctx || ctx.state !== 'running') return;
+  playOn(n > 0);
+  if (!tape) return;
   const t = ctx.currentTime;
   if (Math.abs(rate - pace) > 0.01) {
     pace = rate;
@@ -234,6 +234,7 @@ export const sfx = {
     const near = ctx ? Math.max(0, 1 - (ctx.currentTime - lastBoom) / 0.5) : 0;
     if (world(kind, { gap: 0.09, most: 2, vol: (0.8 + 0.2 * size) * (1 - 0.35 * near), rate: 0.94 + Math.min(step++, 12) * 0.01 })) lastBoom = ctx.currentTime;
     if (ctx) under = ctx.currentTime + 0.2 + 0.4 * size;
+    giveWay(0.3 + 0.6 * size);
     buzz(14 + Math.round(40 * size));
   },
   hold() { play('hold', { vary: 0 }); },       // slow motion begins
@@ -242,10 +243,11 @@ export const sfx = {
     play('open', { vary: 0.02 });
     play('coins', { at: 0.4, vary: 0.02 });
     if (ctx) under = ctx.currentTime + 1.2;
+    giveWay(2);
     buzz([70, 40, 130]);
   },
-  won() { play('won', { vary: 0 }); },
+  won() { play('won', { vary: 0 }); giveWay(1.8); },
   star(k) { play('star', { take: Math.min(k, 2), vary: 0 }); buzz(14); },
-  lost() { play('lost', { vary: 0 }); },
+  lost() { play('lost', { vary: 0 }); giveWay(1); },
 };
 const PLOP = new Set(['powder', 'salt', 'oil', 'water', 'gas']);

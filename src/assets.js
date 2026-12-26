@@ -1,8 +1,9 @@
 // Every picture the game loads, made from art/ by tools/make-art.py, and the
-// sounds, made by tools/make-sfx.py. update.js also reads this list, so a force
+// sounds, made by tools/make-sfx.py and make-music.py. update.js also reads this list, so a force
 // refresh renews them too.
 
 import { STAMP } from './sfx-map.js';
+import { STAMP as TUNED } from './music-map.js';
 import { PARTS } from './wardrobe.js';
 
 /** Flick's poses, each a picture 'flick-<pose>'. */
@@ -33,7 +34,8 @@ export const PAGES = ['logo', 'star', 'bar', 'gem', 'bg-bank', 'bg-ice', 'bg-lab
 
 export const urlOf = (name) => new URL(`../assets/${name}.webp`, import.meta.url).href;
 export const SOUNDS = new URL(`../assets/sfx.mp3?v=${STAMP}`, import.meta.url).href;
-export const ALL = [...[...SPRITES, ...TEXTURES, ...PAGES, ...PARTS.map((p) => `w-${p.id}`)].map(urlOf), SOUNDS];
+export const MUSIC = new URL(`../assets/music.mp3?v=${TUNED}`, import.meta.url).href;
+export const ALL = [...[...SPRITES, ...TEXTURES, ...PAGES, ...PARTS.map((p) => `w-${p.id}`)].map(urlOf), SOUNDS, MUSIC];
 
 export const pics = {};
 

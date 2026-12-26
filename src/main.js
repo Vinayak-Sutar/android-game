@@ -8,7 +8,7 @@ import { PARTS, SLOTS } from './wardrobe.js';
 import { wear, DYES } from './looks.js';
 import * as view from './view.js';
 import { setupInput } from './input.js';
-import { sfx, wake, rest as hushAll, burn, setMuted, soundState } from './audio.js';
+import { sfx, wake, rest as hushAll, burn, setMuted, setTune, soundState } from './audio.js';
 import { rewarded } from './ads.js';
 import { BUILD, BUILT, latestBuild, hardRefresh } from './update.js';
 
@@ -20,7 +20,7 @@ const UNLOCK_ALL = true;    // for testing: every level is open. Set to false be
 // --- saved progress ------------------------------------------------------------
 
 // tries: lit per level, to see where testers get stuck. hints: pieces shown.
-const save = { stars: {}, open: 1, muted: false, tries: {}, hints: {}, look: { name: '', dye: 'red', on: {} } };
+const save = { stars: {}, open: 1, muted: false, music: true, tries: {}, hints: {}, look: { name: '', dye: 'red', on: {} } };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE) || '{}')); } catch { /* start fresh */ }
 // Levels are saved under their key. `open` counts places in the order, which
 // changed when Flick's levels were mixed in: go on at the first one not won.
@@ -30,6 +30,7 @@ save.look.on ||= {};
 const called = () => save.look.name || 'Flick';
 function keep() { try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch { /* private mode */ } }
 setMuted(save.muted);
+setTune(save.music);
 
 // --- state -----------------------------------------------------------------------
 
@@ -501,6 +502,8 @@ function askHint() {
 
 /** Both sound buttons say how it is, and what a tap does. */
 function showSound() {
+  $('music').textContent = save.music ? 'Music is on' : 'Music is off. Turn it on';
+  $('music').disabled = save.muted;
   $('mute').textContent = save.muted ? 'Sound is off. Turn it on' : 'Sound is on';
   $('speaker').classList.toggle('off', save.muted);
   $('speaker').setAttribute('aria-label', save.muted ? 'Sound is off. Turn it on' : 'Sound is on. Turn it off');
@@ -529,6 +532,7 @@ const acts = {
   retry() { paused = false; again(); },
   hint: askHint,
   mute() { save.muted = !save.muted; setMuted(save.muted); keep(); showSound(); if (!save.muted) sfx.star(1); },
+  music() { save.music = !save.music; setTune(save.music); keep(); showSound(); },
   replay: again,
   next() { if (level.id === LEVELS.length) levelList(); else load(level.id + 1); },
   skip() { save.open = Math.max(save.open, Math.min(LEVELS.length, level.id + 1)); keep(); acts.next(); },

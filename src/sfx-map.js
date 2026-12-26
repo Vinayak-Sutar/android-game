@@ -1,8 +1,8 @@
 // Where each sound is on assets/sfx.mp3: [second it starts, how long]. Several
 // takes of the same sound follow each other. Written by tools/make-sfx.py.
-export const STAMP = '29bfaf6b';
+export const STAMP = '46c32aa8';
 export const MARK = 0.05;
-export const FIRE = [46.2254, 5.5];
+export const FIRE = [45.9570, 5.5];
 export const TAKES = {
   tap: [[0.2041, 0.255]],
   pick: [[0.5092, 0.289], [0.8478, 0.297]],
@@ -41,5 +41,5 @@ export const TAKES = {
   coins: [[38.6700, 1.638]],
   won: [[40.3578, 1.182]],
   lost: [[41.5901, 1.005]],
-  star: [[42.6451, 1.302], [43.9967, 1.005], [45.0513, 0.924]],
+  star: [[42.6451, 1.135], [43.8304, 0.933], [44.8132, 0.894]],
 };

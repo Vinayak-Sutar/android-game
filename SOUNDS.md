@@ -21,3 +21,7 @@ Every sound in `assets/sfx.mp3` is made from recordings released under **CC0 1.0
 | [Metal interactions](https://opengameart.org/content/metal-interactions) | qubodup | Pressure plates, valves |
 | [85 short music jingles](https://opengameart.org/content/85-short-music-jingles) | Kenney | Win and lose |
 | [Bell dings / chimes](https://opengameart.org/content/bell-dingschimes) | PWL | Stars |
+
+## Music
+
+The game performs Raga Bhupali itself: the phrases are in `src/music.js`, so there is no recording of a song. The instruments in `assets/music.mp3` are tuned by `tools/make-music.py` from the [Versilian Community Sample Library](https://github.com/sgossner/VCSL), released under **CC0 1.0** (checked 26 Dec 2026): folk harp, baroque bass recorder, strumstick (as the drone), hand chimes, frame drums and finger cymbals.

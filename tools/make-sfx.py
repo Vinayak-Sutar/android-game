@@ -165,11 +165,11 @@ def kit():
     k['clank'] = [mix(-21, cut(f'{S1}/gong_01', rate=0.62, d=1.0, fo=0.6), cut(f'{W}/metal_slam_01', g=-1), top=2200, soft=0.005, hall=0.6)]
     k['open'] = [mix(-16, cut('chunky/Chunky_Explosion', d=1.8, fo=1.0, die=0.55), cut(f'{BANG}/cannon_02', g=-1, rate=0.7), cut(f'{W}/metal_slam_01', g=-3, rate=0.8), cut(f'{S1}/gong_01', t=0.03, g=-11, rate=0.7, fo=0.6), end=1.8, fo=0.8, top=2200, soft=0.006, hall=0.9, crest=11)]
     k['coins'] = [mix(-25, cut(f'{RPG}/item_coins_02', rate=0.8), cut(f'{RPG}/item_coins_04', t=0.12, d=1.2, fo=0.5, g=-5, rate=0.7), cut(f'{RPG}/item_coins_02', t=0.45, g=-4, rate=0.9), cut(f'{RPG}/item_coins_02', t=0.8, g=-8, rate=0.75), top=4800, soft=0.006, hall=0.6, crest=12)]
-    # --- how it went. The same tune on two instruments, and three bells in its key.
+    # --- how it went. The same tune on two instruments, and three bells: Sa, Ga and Pa of the music.
     J = 'jingles/jingles_'
     k['won'] = [mix(-21, cut(J + 'STEEL10', fo=0.2), cut(J + 'PIZZA10', g=-3, fo=0.1), hall=0.9)]
     k['lost'] = [mix(-24, cut(J + 'PIZZA11', fo=0.1), cut(J + 'STEEL11', g=-8, fo=0.2), hall=0.6)]
-    k['star'] = [mix(-25, cut('bells/bell_ding1', rate=r, d=1.2, fo=0.6), top=5000, soft=0.005, hall=0.9, echo=-12, crest=11) for r in (0.75, 0.945, 1.1235)]
+    k['star'] = [mix(-25, cut('bells/bell_ding1', rate=r, d=1.2, fo=0.6), top=5000, soft=0.005, hall=0.9, echo=-12, crest=11) for r in (0.8237, 1.0296, 1.2355)]
     return k
 
 def main():
